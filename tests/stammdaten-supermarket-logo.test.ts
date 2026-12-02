@@ -124,9 +124,16 @@ describe("supermarket logo scale", () => {
     ).toBeNull();
   });
 
-  it("rejects values outside min…100", async () => {
+  it("accepts zooming in past 100 (cropping the logo's own margin)", async () => {
     const s = await service();
-    for (const logoScale of [10, 101, 50.5]) {
+    expect(
+      s.createSupermarket({ name: "Netto", orderedCategoryIds: [], logoScale: 150 }).logoScale,
+    ).toBe(150);
+  });
+
+  it("rejects values outside min…max", async () => {
+    const s = await service();
+    for (const logoScale of [10, 201, 50.5]) {
       expect(() =>
         s.createSupermarket({ name: `X${logoScale}`, orderedCategoryIds: [], logoScale }),
       ).toThrow(s.SupermarketStammdatenError);

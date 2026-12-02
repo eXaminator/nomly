@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { storesWithItems } from "@/lib/shopping/stores-with-items";
 import {
   LOGO_SCALE_DEFAULT,
+  LOGO_SCALE_FULL,
   LOGO_SCALE_MAX,
   LOGO_SCALE_MIN,
   storePillColors,
@@ -143,11 +144,12 @@ export function StoreMark({
   const { background, color, themed } = storePillColors(store);
   const lg = size === "lg";
   const subtitle = store.subtitle?.trim() || null;
-  const frame = (minWidth: boolean) => cn(
-    "relative flex flex-col items-center justify-center whitespace-nowrap rounded-full border",
+  const frame = (minWidth: boolean, bordered = true) => cn(
+    "relative flex flex-col items-center justify-center whitespace-nowrap rounded-full",
     lg ? "h-16" : "h-11",
     minWidth && (lg ? "min-w-28" : "min-w-16"),
-    themed ? "border-[var(--color-border)]" : "border-black/10",
+    bordered &&
+      (themed ? "border border-[var(--color-border)]" : "border border-black/10"),
     selected &&
       "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-bg)]",
   );
@@ -179,21 +181,31 @@ export function StoreMark({
     LOGO_SCALE_MAX,
   );
   const src = `/api/v1/${store.logoPath}`;
+  // From 100 % on there is no border (it would show as a thin rim of the
+  // pill's fill around the logo) and the logo covers the whole pill; above
+  // 100 % it is zoomed in and cropped evenly by the pill.
+  const fullBleed = scale >= LOGO_SCALE_FULL;
+  const height = (lg ? 64 : 44) - (fullBleed ? 0 : 2);
   return (
     <span
       role="img"
       aria-label={store.name}
       style={{
-        backgroundColor: background,
+        // Edge to edge the logo covers the pill; a fill underneath would only
+        // bleed through the anti-aliased rounded ends.
+        backgroundColor: fullBleed ? "transparent" : background,
         color,
         backgroundImage: `url("${src}")`,
         backgroundRepeat: "no-repeat",
         backgroundPosition: "center",
         // Width as a share of the pill, height by the logo's own aspect ratio:
-        // never distorted, never cropped.
-        backgroundSize: `${scale}% auto`,
+        // never distorted. Exactly 100 % uses `cover`, so sub-pixel rounding
+        // can't leave a hairline of the fill at the edges (it only crops an
+        // absurdly wide logo that hit the width cap).
+        backgroundSize:
+          scale === LOGO_SCALE_FULL ? "cover" : `${scale}% auto`,
       }}
-      className={cn(frame(false), "overflow-hidden")}
+      className={cn(frame(false, !fullBleed), "overflow-hidden")}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -202,9 +214,8 @@ export function StoreMark({
         aria-hidden="true"
         draggable={false}
         // Only for the size: inner height, width per the file's aspect ratio
-        // (capped for absurdly wide files — the background then letterboxes
-        // instead of cropping, see backgroundSize).
-        style={{ height: (lg ? 64 : 44) - 2, maxWidth: lg ? 290 : 200 }}
+        // (capped for absurdly wide files — see backgroundSize).
+        style={{ height, maxWidth: lg ? 290 : 200 }}
         className="invisible block w-auto"
       />
       {subtitle ? (

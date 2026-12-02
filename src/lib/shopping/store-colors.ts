@@ -13,10 +13,13 @@ export type StoreStyle = {
 const HEX_RE = /^#([0-9a-f]{6})$/i;
 
 /** How large a logo appears in its pill, in percent of the pill (which
- *  always takes the logo's aspect ratio). 100 = edge to edge. */
+ *  always takes the logo's aspect ratio). 100 = edge to edge; above that the
+ *  logo is zoomed in and cropped evenly (e.g. to cut a white margin baked
+ *  into the file). */
 export const LOGO_SCALE_DEFAULT = 70;
 export const LOGO_SCALE_MIN = 30;
-export const LOGO_SCALE_MAX = 100;
+export const LOGO_SCALE_FULL = 100;
+export const LOGO_SCALE_MAX = 200;
 
 /** WCAG relative luminance of a `#rrggbb` color (0 = black, 1 = white). */
 export function relativeLuminance(hex: string): number {
