@@ -28,7 +28,19 @@ const columns: ColumnDef<SupermarketItem>[] = [
   {
     key: "name",
     header: "Name",
-    cell: (item) => <span className="font-medium">{item.name}</span>,
+    cell: (item) => (
+      <span className="inline-flex items-center gap-2">
+        {item.logoPath ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/v1/${item.logoPath}`}
+            alt=""
+            className="h-6 w-10 shrink-0 rounded-sm bg-white object-contain"
+          />
+        ) : null}
+        <span className="font-medium">{item.name}</span>
+      </span>
+    ),
     sortValue: (item) => item.name,
   },
   {

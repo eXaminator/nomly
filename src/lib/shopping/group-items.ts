@@ -5,6 +5,8 @@ import { isSkippedToday, localDateIso } from "@/lib/shopping/local-date";
 export type SupermarketSummary = {
   id: number;
   name: string;
+  /** Logo shown in the store picker (`photos/<uuid>.webp`); null/absent → name pill. */
+  logoPath?: string | null;
   categories: Array<{ categoryId: number; sortOrder: number }>;
   /** Walking order learned from past check-offs at this store, when any. */
   learnedOrder?: LearnedOrder;
@@ -18,13 +20,7 @@ export type ShoppingGroup = {
   items: ShoppingItemView[];
 };
 
-/** "category": aisle groups by the store's category order (the default).
- *  "learned": the store's learned check-off order, cut into a new category
- *  section wherever the category changes. */
-export type ShoppingSortMode = "category" | "learned";
-
 export type GroupOptions = {
-  sortMode?: ShoppingSortMode;
   /** Device-local ISO date; a skip marker only hides its item on this day. */
   today?: string;
 };
@@ -294,10 +290,11 @@ export function groupShoppingItems(
     }
   }
 
-  // Learned order: the store's walking order, sectioned by category runs.
-  // Falls back to the category groups when the store has nothing learned yet.
+  // With a store selected the list always follows its learned walking order,
+  // sectioned by category runs; articles without learned data slot in by
+  // their category. Falls back to the plain category groups when the store
+  // has nothing learned yet (or no store is selected).
   const learned =
-    options.sortMode === "learned" &&
     sm != null &&
     sm.learnedOrder != null &&
     (sm.learnedOrder.ingredients.length > 0 ||

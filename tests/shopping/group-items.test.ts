@@ -245,9 +245,7 @@ describe("groupShoppingItems", () => {
       r.openGroups.map((g) => [g.label, g.items.map((i) => i.name)]);
 
     it("sections the walking order by category; unlearned articles join their category's first run", () => {
-      const result = groupShoppingItems(items, learnedStore.id, [learnedStore], {
-        sortMode: "learned",
-      });
+      const result = groupShoppingItems(items, learnedStore.id, [learnedStore]);
       expect(result.learnedOrderApplied).toBe(true);
       // Milch 0.1 (Brot, never bought here, joins it), Apfel 0.9 (Birne joins),
       // Batterien (uncategorized, no score) last.
@@ -278,7 +276,6 @@ describe("groupShoppingItems", () => {
         ],
         s.id,
         [s],
-        { sortMode: "learned" },
       );
       expect(order(result)).toEqual([
         ["Obst", ["Apfel"]],
@@ -312,7 +309,6 @@ describe("groupShoppingItems", () => {
         ],
         s.id,
         [s],
-        { sortMode: "learned" },
       );
       expect(order(result)).toEqual([
         ["Obst", ["Apfel"]],
@@ -349,7 +345,6 @@ describe("groupShoppingItems", () => {
         ],
         s.id,
         [s],
-        { sortMode: "learned" },
       );
       // Backwaren follows Obst (its configured predecessor), Drogerie follows
       // Käse; uncategorized last.
@@ -374,7 +369,6 @@ describe("groupShoppingItems", () => {
         ],
         s.id,
         [s],
-        { sortMode: "learned" },
       );
       expect(order(result)).toEqual([
         ["Obst", ["Apfel"]],
@@ -382,18 +376,10 @@ describe("groupShoppingItems", () => {
       ]);
     });
 
-    it("keeps the category groups when the mode is off", () => {
-      const result = groupShoppingItems(items, learnedStore.id, [learnedStore], {
-        sortMode: "category",
-      });
-      expect(result.learnedOrderApplied).toBe(false);
-      expect(result.openGroups.map((g) => g.key)).toEqual(["cat-1", "cat-2", "cat-none"]);
-    });
-
     it("falls back to category groups without a store or without learned data", () => {
-      const noStore = groupShoppingItems(items, null, [learnedStore], { sortMode: "learned" });
+      const noStore = groupShoppingItems(items, null, [learnedStore]);
       expect(noStore.learnedOrderApplied).toBe(false);
-      const noData = groupShoppingItems(items, store.id, [store], { sortMode: "learned" });
+      const noData = groupShoppingItems(items, store.id, [store]);
       expect(noData.learnedOrderApplied).toBe(false);
       expect(noData.openGroups.map((g) => g.key)).toEqual(["cat-1", "cat-2", "cat-none"]);
     });

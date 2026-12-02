@@ -7,8 +7,8 @@ import { E2E_CONFIG } from "./support/config.ts";
 
 /**
  * The shopping list with a store selected: swipe gestures act on release, a
- * "heute nicht da" item stays on the unfiltered list, and the learned-order
- * switch is one device-wide setting.
+ * "heute nicht da" item stays on the unfiltered list, and the store strip
+ * offers only stores with something left to buy.
  */
 const OPEN_ROWS = '[role="tabpanel"][data-state="active"] [data-shopping-row]';
 
@@ -27,6 +27,27 @@ function createStore(name: string): number {
     );
     cats.forEach((c, i) => ins.run(id, c.id, i));
     return id;
+  } finally {
+    db.close();
+  }
+}
+
+/** Mark every open list article but the first `keep` as not carried at
+ *  `storeId`, so that store's badge counts exactly `keep`. */
+function carryOnly(storeId: number, keep: number): void {
+  const db = new Database(resolve(E2E_CONFIG.databaseUrl));
+  try {
+    const ids = (
+      db
+        .prepare(
+          "SELECT DISTINCT ingredient_id AS id FROM shopping_item WHERE checked = 0 AND ingredient_id IS NOT NULL ORDER BY id",
+        )
+        .all() as { id: number }[]
+    ).map((r) => r.id);
+    const ins = db.prepare(
+      "INSERT OR IGNORE INTO ingredient_supermarket_unavailable (ingredient_id, supermarket_id) VALUES (?, ?)",
+    );
+    for (const id of ids.slice(keep)) ins.run(id, storeId);
   } finally {
     db.close();
   }
@@ -96,19 +117,35 @@ test("swipe left marks 'heute nicht da' on release; the item stays on the unfilt
   await expect.poll(() => rowNames(page)).toContain(name);
 });
 
-test("keeps the learned-order switch across stores and reloads", async ({ page }) => {
-  const a = createStore("E2E-Markt A");
-  const b = createStore("E2E-Markt B");
-  const toggle = page.getByRole("button", { name: "Gelernte Reihenfolge" });
+test("the store strip lists stores with items, most first, and filters on tap", async ({
+  page,
+}) => {
+  createStore("E2E-Markt Groß");
+  carryOnly(createStore("E2E-Markt Klein"), 1);
+  carryOnly(createStore("E2E-Markt Leer"), 0);
+  const strip = page.getByRole("radiogroup", { name: "Supermarkt" });
+  const chips = strip.getByRole("radio");
 
-  await page.goto(`/einkauf?supermarket=${a}`, { waitUntil: "networkidle" });
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/einkauf", { waitUntil: "networkidle" });
+  await expect(page.locator(OPEN_ROWS).first()).toBeVisible();
+  // A store with nothing to buy isn't offered at all.
+  await expect(strip.getByRole("radio", { name: /E2E-Markt Leer/ })).toHaveCount(0);
+  const labels = await chips.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  const iBig = labels.findIndex((l) => l?.startsWith("E2E-Markt Groß"));
+  const iSmall = labels.findIndex((l) => l?.startsWith("E2E-Markt Klein"));
+  expect(iBig).toBeGreaterThanOrEqual(0);
+  expect(iSmall).toBeGreaterThan(iBig);
+  expect(labels[iSmall]).toBe("E2E-Markt Klein (1 Artikel)");
 
-  await page.getByRole("combobox", { name: "Supermarkt" }).selectOption(String(b));
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // Tapping a store filters to it; no sort switch any more.
+  await strip.getByRole("radio", { name: /E2E-Markt Klein/ }).click();
+  await expect(strip.getByRole("radio", { name: /E2E-Markt Klein/ })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Gelernte Reihenfolge" })).toHaveCount(0);
 
-  await page.reload({ waitUntil: "networkidle" });
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // The ✕ clears the filter.
+  await page.getByRole("button", { name: "Supermarkt-Filter zurücksetzen" }).click();
+  await expect(strip.getByRole("radio", { checked: true })).toHaveCount(0);
 });

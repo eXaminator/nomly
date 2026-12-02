@@ -32,6 +32,7 @@ export default async function ShoppingPage() {
     .map((s) => ({
       id: s.id,
       name: s.name,
+      logoPath: s.logoPath,
       categories: s.orderedCategories.map((c) => ({
         categoryId: c.categoryId,
         sortOrder: c.sortOrder,

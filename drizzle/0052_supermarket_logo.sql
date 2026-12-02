@@ -1,0 +1,1 @@
+ALTER TABLE `supermarket` ADD `logo_path` text;

@@ -8,6 +8,7 @@ import {
   supermarket,
   supermarketCategory,
 } from "../../../db/schema.ts";
+import { PHOTO_PATH_RE } from "../../photo-path.ts";
 import { getImpact } from "../shared/impact.ts";
 import { runMerge, MergeError, type MergeResult } from "../shared/merge.ts";
 import type { ImpactRow, Tx } from "../shared/types.ts";
@@ -24,6 +25,8 @@ export type SupermarketCategoryEntry = {
 export type SupermarketListItem = {
   id: number;
   name: string;
+  /** `photos/<uuid>.webp`, or null when the store has no logo. */
+  logoPath: string | null;
   orderedCategoryCount: number;
 };
 
@@ -42,6 +45,9 @@ export type SupermarketUpsertInput = {
    *  `ingredient_supermarket_unavailable` rows for this supermarket. Omitted =
    *  leave unchanged on update / none on create. */
   unavailableIngredientIds?: number[];
+  /** Logo path from `POST /api/v1/photos?kind=logo`; null removes it.
+   *  Omitted = leave unchanged on update / none on create. */
+  logoPath?: string | null;
 };
 
 export class SupermarketStammdatenError extends Error {
@@ -139,14 +145,22 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
   const base =
     !query || query.trim().length === 0
       ? db
-          .select({ id: supermarket.id, name: supermarket.name })
+          .select({
+            id: supermarket.id,
+            name: supermarket.name,
+            logoPath: supermarket.logoPath,
+          })
           .from(supermarket)
           .orderBy(sql`unaccent(${supermarket.name})`)
           .all()
       : (() => {
           const pattern = `%${query.trim().toLowerCase().replace(/[%_]/g, "\\$&")}%`;
           return db
-            .select({ id: supermarket.id, name: supermarket.name })
+            .select({
+              id: supermarket.id,
+              name: supermarket.name,
+              logoPath: supermarket.logoPath,
+            })
             .from(supermarket)
             .where(sql`lower_u(${supermarket.name}) LIKE ${pattern}`)
             .orderBy(sql`unaccent(${supermarket.name})`)
@@ -157,13 +171,18 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
   return base.map((row) => ({
     id: row.id,
     name: row.name,
+    logoPath: row.logoPath,
     orderedCategoryCount: counts.get(row.id) ?? 0,
   }));
 }
 
 export function getSupermarketDetail(id: number): SupermarketDetail | null {
   const row = db
-    .select({ id: supermarket.id, name: supermarket.name })
+    .select({
+      id: supermarket.id,
+      name: supermarket.name,
+      logoPath: supermarket.logoPath,
+    })
     .from(supermarket)
     .where(eq(supermarket.id, id))
     .get();
@@ -172,6 +191,7 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
   return {
     id: row.id,
     name: row.name,
+    logoPath: row.logoPath,
     orderedCategoryCount: orderedCategories.length,
     orderedCategories,
     unavailableArticles: loadUnavailableArticles(id),
@@ -203,6 +223,14 @@ function validateName0(input: { name: string }, excludeId?: number): string {
   return cleaned;
 }
 
+function validateLogoPath(path: string | null | undefined): string | null | undefined {
+  if (path == null) return path;
+  if (!PHOTO_PATH_RE.test(path)) {
+    throw new SupermarketStammdatenError("Ungültiger Logo-Pfad.");
+  }
+  return path;
+}
+
 function validateOrderedCategoryIds(ids: number[]): number[] {
   const dedup = Array.from(new Set(ids));
   if (dedup.length !== ids.length) {
@@ -232,11 +260,12 @@ export function createSupermarket(
 ): SupermarketDetail {
   const name = validateName0({ name: input.name });
   const orderedCategoryIds = validateOrderedCategoryIds(input.orderedCategoryIds);
+  const logoPath = validateLogoPath(input.logoPath) ?? null;
 
   const id = db.transaction((tx) => {
     const inserted = tx
       .insert(supermarket)
-      .values({ name })
+      .values({ name, logoPath })
       .returning({ id: supermarket.id })
       .all();
     const newId = inserted[0].id;
@@ -271,9 +300,13 @@ export function updateSupermarket(
 
   const name = validateName0({ name: input.name }, id);
   const orderedCategoryIds = validateOrderedCategoryIds(input.orderedCategoryIds);
+  const logoPath = validateLogoPath(input.logoPath);
 
   db.transaction((tx) => {
-    tx.update(supermarket).set({ name }).where(eq(supermarket.id, id)).run();
+    tx.update(supermarket)
+      .set(logoPath === undefined ? { name } : { name, logoPath })
+      .where(eq(supermarket.id, id))
+      .run();
     tx.delete(supermarketCategory)
       .where(eq(supermarketCategory.supermarketId, id))
       .run();
