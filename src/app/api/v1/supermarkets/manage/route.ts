@@ -15,6 +15,7 @@ const upsertSchema = z.object({
   subtitle: z.string().nullable().optional(),
   bgColor: z.string().nullable().optional(),
   textColor: z.string().nullable().optional(),
+  logoPadding: z.number().int().nullable().optional(),
 });
 
 export function GET(request: Request) {

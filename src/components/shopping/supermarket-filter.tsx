@@ -5,7 +5,11 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { storesWithItems } from "@/lib/shopping/stores-with-items";
-import { storePillColors } from "@/lib/shopping/store-colors";
+import {
+  LOGO_PADDING_DEFAULT,
+  LOGO_PADDING_MAX,
+  storePillColors,
+} from "@/lib/shopping/store-colors";
 import type { SupermarketSummary } from "./shopping-list-view";
 
 type Props = {
@@ -130,7 +134,7 @@ export function StoreMark({
 }: {
   store: Pick<
     SupermarketSummary,
-    "name" | "logoPath" | "subtitle" | "bgColor" | "textColor"
+    "name" | "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoPadding"
   >;
   selected?: boolean;
   size?: "md" | "lg";
@@ -138,48 +142,85 @@ export function StoreMark({
   const { background, color, themed } = storePillColors(store);
   const lg = size === "lg";
   const subtitle = store.subtitle?.trim() || null;
-  return (
-    <span
-      style={{ background, color }}
-      className={cn(
-        "flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full border",
-        lg ? "h-16 min-w-28 px-6" : "h-11 min-w-16 px-3.5",
-        themed ? "border-[var(--color-border)]" : "border-black/10",
-        selected &&
-          "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-bg)]",
-      )}
-    >
-      {store.logoPath ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={`/api/v1/${store.logoPath}`}
-          alt={store.name}
-          draggable={false}
-          className={cn(
-            "min-h-0 object-contain",
-            lg
-              ? subtitle
-                ? "max-h-8 max-w-32"
-                : "max-h-11 max-w-32"
-              : subtitle
-                ? "max-h-5 max-w-20"
-                : "max-h-7 max-w-20",
-          )}
-        />
-      ) : (
+  const frame = (minWidth: boolean) => cn(
+    "relative flex flex-col items-center justify-center whitespace-nowrap rounded-full border",
+    lg ? "h-16" : "h-11",
+    minWidth && (lg ? "min-w-28" : "min-w-16"),
+    themed ? "border-[var(--color-border)]" : "border-black/10",
+    selected &&
+      "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-bg)]",
+  );
+  const subtitleText = cn(
+    "max-w-full truncate font-medium leading-none",
+    lg ? "text-xs" : "text-[0.625rem]",
+  );
+
+  if (!store.logoPath) {
+    return (
+      <span
+        style={{ background, color }}
+        className={cn(frame(true), "gap-0.5", lg ? "px-6" : "px-3.5")}
+      >
         <span className={cn("font-medium leading-tight", lg ? "text-base" : "text-sm")}>
           {store.name}
         </span>
-      )}
+        {subtitle ? <span className={cn(subtitleText, "opacity-80")}>{subtitle}</span> : null}
+      </span>
+    );
+  }
+
+  // Logo pill: sizes in px so the per-store inset scales with the pill.
+  const k = lg ? 64 / 44 : 1;
+  const inner = (lg ? 64 : 44) - 2; // inside the 1px border
+  const inset =
+    Math.min(Math.max(store.logoPadding ?? LOGO_PADDING_DEFAULT, 0), LOGO_PADDING_MAX) * k;
+  const fullBleed = inset === 0;
+  const subtitleH = subtitle && !fullBleed ? lg ? 15 : 12 : 0;
+  const logoH = inner - 2 * inset - subtitleH;
+  return (
+    <span
+      style={{ background, color, padding: `${inset}px ${fullBleed ? 0 : inset + 8 * k}px` }}
+      // Edge to edge the pill is exactly the logo's size (a square logo
+      // makes a circle), so no minimum width.
+      className={cn(frame(!fullBleed), "overflow-hidden")}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`/api/v1/${store.logoPath}`}
+        alt={store.name}
+        draggable={false}
+        // Height is fixed, width follows the file's aspect ratio — never
+        // cropped. Edge to edge the pill takes the logo's proportions (capped
+        // only for absurdly wide files, which then shrink to fit instead).
+        style={{
+          height: logoH,
+          maxWidth: fullBleed ? (lg ? 290 : 200) : lg ? 150 : 96,
+        }}
+        className="block w-auto object-contain"
+      />
       {subtitle ? (
-        <span
-          className={cn(
-            "max-w-full truncate font-medium leading-none opacity-80",
-            lg ? "text-xs" : "text-[0.625rem]",
-          )}
-        >
-          {subtitle}
-        </span>
+        fullBleed ? (
+          // Edge-to-edge logo: the subtitle sits on a band of the pill's fill
+          // so it stays readable over any logo.
+          <span
+            style={{
+              background: `color-mix(in srgb, ${background} 85%, transparent)`,
+            }}
+            className={cn(
+              subtitleText,
+              "absolute inset-x-0 bottom-0 px-3 pb-1 pt-0.5 text-center",
+            )}
+          >
+            {subtitle}
+          </span>
+        ) : (
+          <span
+            style={{ height: subtitleH }}
+            className={cn(subtitleText, "flex items-end opacity-80")}
+          >
+            {subtitle}
+          </span>
+        )
       ) : null}
     </span>
   );

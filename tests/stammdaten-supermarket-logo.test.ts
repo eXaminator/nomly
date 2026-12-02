@@ -107,3 +107,29 @@ describe("supermarket subtitle and colors", () => {
     ).toThrow(s.SupermarketStammdatenError);
   });
 });
+
+describe("supermarket logo padding", () => {
+  it("stores 0 (edge to edge), keeps it when omitted, clears with null", async () => {
+    const s = await service();
+    const { id, logoPadding } = s.createSupermarket({
+      name: "Penny",
+      orderedCategoryIds: [],
+      logoPadding: 0,
+    });
+    expect(logoPadding).toBe(0);
+    expect(s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [] }).logoPadding).toBe(0);
+    expect(
+      s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [], logoPadding: null })
+        .logoPadding,
+    ).toBeNull();
+  });
+
+  it("rejects values outside 0…max", async () => {
+    const s = await service();
+    for (const logoPadding of [-1, 99, 2.5]) {
+      expect(() =>
+        s.createSupermarket({ name: `X${logoPadding}`, orderedCategoryIds: [], logoPadding }),
+      ).toThrow(s.SupermarketStammdatenError);
+    }
+  });
+});

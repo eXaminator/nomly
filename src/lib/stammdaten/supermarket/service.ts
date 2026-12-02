@@ -9,6 +9,7 @@ import {
   supermarketCategory,
 } from "../../../db/schema.ts";
 import { PHOTO_PATH_RE } from "../../photo-path.ts";
+import { LOGO_PADDING_MAX } from "../../shopping/store-colors.ts";
 import { getImpact } from "../shared/impact.ts";
 import { runMerge, MergeError, type MergeResult } from "../shared/merge.ts";
 import type { ImpactRow, Tx } from "../shared/types.ts";
@@ -32,6 +33,8 @@ export type SupermarketListItem = {
   /** Pill fill / text color in the store picker (`#rrggbb`), or null. */
   bgColor: string | null;
   textColor: string | null;
+  /** Space around the logo in its pill (px); null → default. */
+  logoPadding: number | null;
   orderedCategoryCount: number;
 };
 
@@ -58,6 +61,8 @@ export type SupermarketUpsertInput = {
   subtitle?: string | null;
   bgColor?: string | null;
   textColor?: string | null;
+  /** 0…LOGO_PADDING_MAX px; null → default. */
+  logoPadding?: number | null;
 };
 
 export class SupermarketStammdatenError extends Error {
@@ -162,6 +167,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
+            logoPadding: supermarket.logoPadding,
           })
           .from(supermarket)
           .orderBy(sql`unaccent(${supermarket.name})`)
@@ -176,6 +182,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
+            logoPadding: supermarket.logoPadding,
             })
             .from(supermarket)
             .where(sql`lower_u(${supermarket.name}) LIKE ${pattern}`)
@@ -191,6 +198,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
     subtitle: row.subtitle,
     bgColor: row.bgColor,
     textColor: row.textColor,
+    logoPadding: row.logoPadding,
     orderedCategoryCount: counts.get(row.id) ?? 0,
   }));
 }
@@ -204,6 +212,7 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
+            logoPadding: supermarket.logoPadding,
     })
     .from(supermarket)
     .where(eq(supermarket.id, id))
@@ -217,6 +226,7 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
     subtitle: row.subtitle,
     bgColor: row.bgColor,
     textColor: row.textColor,
+    logoPadding: row.logoPadding,
     orderedCategoryCount: orderedCategories.length,
     orderedCategories,
     unavailableArticles: loadUnavailableArticles(id),
@@ -261,7 +271,7 @@ const SUBTITLE_MAX = 40;
 
 type StyleFields = Pick<
   SupermarketUpsertInput,
-  "logoPath" | "subtitle" | "bgColor" | "textColor"
+  "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoPadding"
 >;
 
 /** Validates/normalizes the store-picker styling; keeps `undefined` (= leave
@@ -285,7 +295,17 @@ function validateStyle(input: SupermarketUpsertInput): StyleFields {
       );
     }
   }
+  const pad = input.logoPadding;
+  if (
+    pad != null &&
+    (!Number.isInteger(pad) || pad < 0 || pad > LOGO_PADDING_MAX)
+  ) {
+    throw new SupermarketStammdatenError(
+      `Logo-Abstand muss zwischen 0 und ${LOGO_PADDING_MAX} liegen.`,
+    );
+  }
   return {
+    logoPadding: pad,
     logoPath: validateLogoPath(input.logoPath),
     subtitle,
     bgColor: color(input.bgColor, "Hintergrundfarbe"),
@@ -294,10 +314,10 @@ function validateStyle(input: SupermarketUpsertInput): StyleFields {
 }
 
 /** Drops the `undefined` fields so an update leaves them alone. */
-function definedOnly(style: StyleFields): Partial<Record<keyof StyleFields, string | null>> {
+function definedOnly(style: StyleFields): Partial<StyleFields> {
   return Object.fromEntries(
     Object.entries(style).filter(([, v]) => v !== undefined),
-  ) as Partial<Record<keyof StyleFields, string | null>>;
+  ) as Partial<StyleFields>;
 }
 
 function validateOrderedCategoryIds(ids: number[]): number[] {
@@ -340,6 +360,7 @@ export function createSupermarket(
         subtitle: style.subtitle ?? null,
         bgColor: style.bgColor ?? null,
         textColor: style.textColor ?? null,
+        logoPadding: style.logoPadding ?? null,
       })
       .returning({ id: supermarket.id })
       .all();

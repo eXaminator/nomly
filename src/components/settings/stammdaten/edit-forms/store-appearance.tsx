@@ -7,12 +7,18 @@ import { StoreMark } from "@/components/shopping/supermarket-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { storePillColors } from "@/lib/shopping/store-colors";
+import {
+  LOGO_PADDING_DEFAULT,
+  LOGO_PADDING_MAX,
+  storePillColors,
+} from "@/lib/shopping/store-colors";
 
 export type StoreAppearanceValue = {
   subtitle: string;
   bgColor: string | null;
   textColor: string | null;
+  /** null → LOGO_PADDING_DEFAULT. */
+  logoPadding: number | null;
 };
 
 type Props = {
@@ -33,7 +39,9 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
     subtitle: value.subtitle,
     bgColor: value.bgColor,
     textColor: value.textColor,
+    logoPadding: value.logoPadding,
   };
+  const padding = value.logoPadding ?? LOGO_PADDING_DEFAULT;
   // What the pickers show while a color is still "automatic".
   const effective = storePillColors(store);
 
@@ -68,6 +76,46 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
           onChange={(textColor) => onChange({ ...value, textColor })}
         />
       </div>
+
+      {logoPath ? (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="supermarket-logo-padding">
+            Logo-Abstand: {padding === 0 ? "randlos" : `${padding} px`}
+          </Label>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-[var(--color-muted-fg)]">randlos</span>
+            <input
+              id="supermarket-logo-padding"
+              type="range"
+              min={0}
+              max={LOGO_PADDING_MAX}
+              step={1}
+              value={padding}
+              onChange={(e) =>
+                onChange({ ...value, logoPadding: Number(e.target.value) })
+              }
+              className="min-w-0 flex-1 accent-[var(--color-accent)]"
+            />
+            <span className="text-xs text-[var(--color-muted-fg)]">viel</span>
+            {value.logoPadding != null &&
+            value.logoPadding !== LOGO_PADDING_DEFAULT ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onChange({ ...value, logoPadding: null })}
+                title="Zurück auf Standard"
+              >
+                <RotateCcw className="size-4" />
+                Standard
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-xs text-[var(--color-muted-fg)]">
+            Randlos füllt das Logo die ganze Pille, gut für vollflächige Logos.
+          </p>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-muted-fg)]">
