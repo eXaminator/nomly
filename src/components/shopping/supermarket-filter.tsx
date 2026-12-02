@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { storesWithItems } from "@/lib/shopping/stores-with-items";
 import {
-  LOGO_PADDING_DEFAULT,
-  LOGO_PADDING_MAX,
+  LOGO_SCALE_DEFAULT,
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
   storePillColors,
 } from "@/lib/shopping/store-colors";
 import type { SupermarketSummary } from "./shopping-list-view";
@@ -134,7 +135,7 @@ export function StoreMark({
 }: {
   store: Pick<
     SupermarketSummary,
-    "name" | "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoPadding"
+    "name" | "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoScale"
   >;
   selected?: boolean;
   size?: "md" | "lg";
@@ -169,58 +170,56 @@ export function StoreMark({
     );
   }
 
-  // Logo pill: sizes in px so the per-store inset scales with the pill.
-  const k = lg ? 64 / 44 : 1;
-  const inner = (lg ? 64 : 44) - 2; // inside the 1px border
-  const inset =
-    Math.min(Math.max(store.logoPadding ?? LOGO_PADDING_DEFAULT, 0), LOGO_PADDING_MAX) * k;
-  const fullBleed = inset === 0;
-  const subtitleH = subtitle && !fullBleed ? lg ? 15 : 12 : 0;
-  const logoH = inner - 2 * inset - subtitleH;
+  // Logo pill: fixed height, width from the logo's aspect ratio — an
+  // invisible copy of the image sizes it. The logo itself is the background,
+  // centered and scaled to `logoScale` percent of the pill, so the slider
+  // changes only the logo, never the pill (100 % = edge to edge).
+  const scale = Math.min(
+    Math.max(store.logoScale ?? LOGO_SCALE_DEFAULT, LOGO_SCALE_MIN),
+    LOGO_SCALE_MAX,
+  );
+  const src = `/api/v1/${store.logoPath}`;
   return (
     <span
-      style={{ background, color, padding: `${inset}px ${fullBleed ? 0 : inset + 8 * k}px` }}
-      // Edge to edge the pill is exactly the logo's size (a square logo
-      // makes a circle), so no minimum width.
-      className={cn(frame(!fullBleed), "overflow-hidden")}
+      role="img"
+      aria-label={store.name}
+      style={{
+        backgroundColor: background,
+        color,
+        backgroundImage: `url("${src}")`,
+        backgroundRepeat: "no-repeat",
+        backgroundPosition: "center",
+        // Width as a share of the pill, height by the logo's own aspect ratio:
+        // never distorted, never cropped.
+        backgroundSize: `${scale}% auto`,
+      }}
+      className={cn(frame(false), "overflow-hidden")}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={`/api/v1/${store.logoPath}`}
-        alt={store.name}
+        src={src}
+        alt=""
+        aria-hidden="true"
         draggable={false}
-        // Height is fixed, width follows the file's aspect ratio — never
-        // cropped. Edge to edge the pill takes the logo's proportions (capped
-        // only for absurdly wide files, which then shrink to fit instead).
-        style={{
-          height: logoH,
-          maxWidth: fullBleed ? (lg ? 290 : 200) : lg ? 150 : 96,
-        }}
-        className="block w-auto object-contain"
+        // Only for the size: inner height, width per the file's aspect ratio
+        // (capped for absurdly wide files — the background then letterboxes
+        // instead of cropping, see backgroundSize).
+        style={{ height: (lg ? 64 : 44) - 2, maxWidth: lg ? 290 : 200 }}
+        className="invisible block w-auto"
       />
       {subtitle ? (
-        fullBleed ? (
-          // Edge-to-edge logo: the subtitle sits on a band of the pill's fill
-          // so it stays readable over any logo.
-          <span
-            style={{
-              background: `color-mix(in srgb, ${background} 85%, transparent)`,
-            }}
-            className={cn(
-              subtitleText,
-              "absolute inset-x-0 bottom-0 px-3 pb-1 pt-0.5 text-center",
-            )}
-          >
-            {subtitle}
-          </span>
-        ) : (
-          <span
-            style={{ height: subtitleH }}
-            className={cn(subtitleText, "flex items-end opacity-80")}
-          >
-            {subtitle}
-          </span>
-        )
+        // On a band of the pill's fill, so it stays readable over any logo.
+        <span
+          style={{
+            background: `color-mix(in srgb, ${background} 85%, transparent)`,
+          }}
+          className={cn(
+            subtitleText,
+            "absolute inset-x-0 bottom-0 px-3 pb-1 pt-0.5 text-center",
+          )}
+        >
+          {subtitle}
+        </span>
       ) : null}
     </span>
   );

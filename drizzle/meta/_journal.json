@@ -386,6 +386,20 @@
       "when": 1796236849643,
       "tag": "0054_supermarket_logo_padding",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1796240338301,
+      "tag": "0055_supermarket_logo_scale",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1796240345411,
+      "tag": "0056_supermarket_drop_logo_padding",
+      "breakpoints": true
     }
   ]
 }

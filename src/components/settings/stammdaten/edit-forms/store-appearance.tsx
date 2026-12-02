@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  LOGO_PADDING_DEFAULT,
-  LOGO_PADDING_MAX,
+  LOGO_SCALE_DEFAULT,
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
   storePillColors,
 } from "@/lib/shopping/store-colors";
 
@@ -17,8 +18,8 @@ export type StoreAppearanceValue = {
   subtitle: string;
   bgColor: string | null;
   textColor: string | null;
-  /** null → LOGO_PADDING_DEFAULT. */
-  logoPadding: number | null;
+  /** Percent; null → LOGO_SCALE_DEFAULT. */
+  logoScale: number | null;
 };
 
 type Props = {
@@ -39,9 +40,9 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
     subtitle: value.subtitle,
     bgColor: value.bgColor,
     textColor: value.textColor,
-    logoPadding: value.logoPadding,
+    logoScale: value.logoScale,
   };
-  const padding = value.logoPadding ?? LOGO_PADDING_DEFAULT;
+  const scale = value.logoScale ?? LOGO_SCALE_DEFAULT;
   // What the pickers show while a color is still "automatic".
   const effective = storePillColors(store);
 
@@ -79,31 +80,31 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
 
       {logoPath ? (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="supermarket-logo-padding">
-            Logo-Abstand: {padding === 0 ? "randlos" : `${padding} px`}
+          <Label htmlFor="supermarket-logo-scale">
+            Logo-Größe: {scale === LOGO_SCALE_MAX ? "randlos" : `${scale} %`}
           </Label>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-[var(--color-muted-fg)]">randlos</span>
+            <span className="text-xs text-[var(--color-muted-fg)]">klein</span>
             <input
-              id="supermarket-logo-padding"
+              id="supermarket-logo-scale"
               type="range"
-              min={0}
-              max={LOGO_PADDING_MAX}
+              min={LOGO_SCALE_MIN}
+              max={LOGO_SCALE_MAX}
               step={1}
-              value={padding}
+              value={scale}
               onChange={(e) =>
-                onChange({ ...value, logoPadding: Number(e.target.value) })
+                onChange({ ...value, logoScale: Number(e.target.value) })
               }
               className="min-w-0 flex-1 accent-[var(--color-accent)]"
             />
-            <span className="text-xs text-[var(--color-muted-fg)]">viel</span>
-            {value.logoPadding != null &&
-            value.logoPadding !== LOGO_PADDING_DEFAULT ? (
+            <span className="text-xs text-[var(--color-muted-fg)]">randlos</span>
+            {value.logoScale != null &&
+            value.logoScale !== LOGO_SCALE_DEFAULT ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => onChange({ ...value, logoPadding: null })}
+                onClick={() => onChange({ ...value, logoScale: null })}
                 title="Zurück auf Standard"
               >
                 <RotateCcw className="size-4" />
@@ -112,7 +113,9 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
             ) : null}
           </div>
           <p className="text-xs text-[var(--color-muted-fg)]">
-            Randlos füllt das Logo die ganze Pille, gut für vollflächige Logos.
+            Die Pille hat immer das Seitenverhältnis des Logos; der Regler
+            ändert nur, wie groß das Logo darin erscheint. Randlos füllt es die
+            ganze Pille.
           </p>
         </div>
       ) : null}

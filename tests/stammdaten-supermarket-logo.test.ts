@@ -108,27 +108,27 @@ describe("supermarket subtitle and colors", () => {
   });
 });
 
-describe("supermarket logo padding", () => {
-  it("stores 0 (edge to edge), keeps it when omitted, clears with null", async () => {
+describe("supermarket logo scale", () => {
+  it("stores 100 (edge to edge), keeps it when omitted, clears with null", async () => {
     const s = await service();
-    const { id, logoPadding } = s.createSupermarket({
+    const { id, logoScale } = s.createSupermarket({
       name: "Penny",
       orderedCategoryIds: [],
-      logoPadding: 0,
+      logoScale: 100,
     });
-    expect(logoPadding).toBe(0);
-    expect(s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [] }).logoPadding).toBe(0);
+    expect(logoScale).toBe(100);
+    expect(s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [] }).logoScale).toBe(100);
     expect(
-      s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [], logoPadding: null })
-        .logoPadding,
+      s.updateSupermarket(id, { name: "Penny", orderedCategoryIds: [], logoScale: null })
+        .logoScale,
     ).toBeNull();
   });
 
-  it("rejects values outside 0…max", async () => {
+  it("rejects values outside min…100", async () => {
     const s = await service();
-    for (const logoPadding of [-1, 99, 2.5]) {
+    for (const logoScale of [10, 101, 50.5]) {
       expect(() =>
-        s.createSupermarket({ name: `X${logoPadding}`, orderedCategoryIds: [], logoPadding }),
+        s.createSupermarket({ name: `X${logoScale}`, orderedCategoryIds: [], logoScale }),
       ).toThrow(s.SupermarketStammdatenError);
     }
   });
