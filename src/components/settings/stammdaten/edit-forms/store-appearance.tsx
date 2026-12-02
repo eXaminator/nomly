@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   LOGO_SCALE_DEFAULT,
+  LOGO_SCALE_FULL,
   LOGO_SCALE_MAX,
   LOGO_SCALE_MIN,
   storePillColors,
@@ -81,7 +82,12 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
       {logoPath ? (
         <div className="flex flex-col gap-2">
           <Label htmlFor="supermarket-logo-scale">
-            Logo-Größe: {scale === LOGO_SCALE_MAX ? "randlos" : `${scale} %`}
+            Logo-Größe:{" "}
+            {scale === LOGO_SCALE_FULL
+              ? "randlos"
+              : scale > LOGO_SCALE_FULL
+                ? `${scale} % (Rand beschnitten)`
+                : `${scale} %`}
           </Label>
           <div className="flex items-center gap-3">
             <span className="text-xs text-[var(--color-muted-fg)]">klein</span>
@@ -91,13 +97,18 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
               min={LOGO_SCALE_MIN}
               max={LOGO_SCALE_MAX}
               step={1}
+              list="supermarket-logo-scale-marks"
               value={scale}
               onChange={(e) =>
                 onChange({ ...value, logoScale: Number(e.target.value) })
               }
               className="min-w-0 flex-1 accent-[var(--color-accent)]"
             />
-            <span className="text-xs text-[var(--color-muted-fg)]">randlos</span>
+            {/* Tick at 100 % (edge to edge), so it's easy to land on. */}
+            <datalist id="supermarket-logo-scale-marks">
+              <option value={LOGO_SCALE_FULL} />
+            </datalist>
+            <span className="text-xs text-[var(--color-muted-fg)]">groß</span>
             {value.logoScale != null &&
             value.logoScale !== LOGO_SCALE_DEFAULT ? (
               <Button
@@ -114,8 +125,9 @@ export function StoreAppearance({ name, logoPath, value, onChange }: Props) {
           </div>
           <p className="text-xs text-[var(--color-muted-fg)]">
             Die Pille hat immer das Seitenverhältnis des Logos; der Regler
-            ändert nur, wie groß das Logo darin erscheint. Randlos füllt es die
-            ganze Pille.
+            ändert nur, wie groß das Logo darin erscheint. Bei 100 % füllt es
+            die ganze Pille, darüber wird es vergrößert und am Rand
+            gleichmäßig beschnitten.
           </p>
         </div>
       ) : null}
