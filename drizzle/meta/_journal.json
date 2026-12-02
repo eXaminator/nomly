@@ -379,6 +379,13 @@
       "when": 1796234505380,
       "tag": "0053_supermarket_style",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1796236849643,
+      "tag": "0054_supermarket_logo_padding",
+      "breakpoints": true
     }
   ]
 }

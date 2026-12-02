@@ -40,6 +40,7 @@ export default async function ShoppingPage() {
       subtitle: s.subtitle,
       bgColor: s.bgColor,
       textColor: s.textColor,
+      logoPadding: s.logoPadding,
       categories: s.orderedCategories.map((c) => ({
         categoryId: c.categoryId,
         sortOrder: c.sortOrder,

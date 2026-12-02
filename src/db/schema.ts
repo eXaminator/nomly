@@ -562,6 +562,9 @@ export const supermarket = sqliteTable("supermarket", {
   /** Name/subtitle color on that pill, `#rrggbb`; null → picked for
    *  contrast against the fill. */
   textColor: text("text_color"),
+  /** Space around the logo inside its pill, in px at the strip's size
+   *  (0 = the logo fills the pill edge to edge); null → the default. */
+  logoPadding: integer("logo_padding"),
 });
 
 export const supermarketCategory = sqliteTable(

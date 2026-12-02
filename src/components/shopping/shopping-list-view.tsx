@@ -6,7 +6,6 @@ import {
   CalendarClock,
   CalendarPlus,
   ChevronDown,
-  EyeOff,
   ListPlus,
   PackageCheck,
   Plus,
@@ -768,12 +767,6 @@ export function ShoppingListView({
               />
             ) : (
               <>
-                {grouped.hiddenOpen > 0 ? (
-                  <HiddenByStoreBanner
-                    count={grouped.hiddenOpen}
-                    onShowAll={() => persistSupermarket(null)}
-                  />
-                ) : null}
                 {grouped.openGroups.map((group) => (
                   <section key={group.key} className="flex flex-col gap-2">
                     <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--color-muted-fg)]">
@@ -784,17 +777,17 @@ export function ShoppingListView({
                     </ul>
                   </section>
                 ))}
+                <HiddenByStoreHint
+                  count={grouped.hiddenOpen}
+                  noun={(n) => (n === 1 ? "weiterer Artikel" : "weitere Artikel")}
+                  where="für andere Märkte"
+                  onShowAll={() => persistSupermarket(null)}
+                />
               </>
             )}
           </TabsContent>
 
           <TabsContent value="checked" className="flex flex-col gap-6">
-            {grouped.hiddenChecked > 0 ? (
-              <HiddenByStoreBanner
-                count={grouped.hiddenChecked}
-                onShowAll={() => persistSupermarket(null)}
-              />
-            ) : null}
             {grouped.visibleChecked === 0 ? (
               <div className="rounded-[var(--radius)] border border-dashed border-[var(--color-border)] px-6 py-12 text-center text-sm text-[var(--color-muted-fg)]">
                 Noch nichts abgehakt.
@@ -804,6 +797,12 @@ export function ShoppingListView({
                 {grouped.checkedItems.map((i) => renderRow(i))}
               </ul>
             )}
+            <HiddenByStoreHint
+              count={grouped.hiddenChecked}
+              noun={(n) => (n === 1 ? "weiterer erledigter Artikel" : "weitere erledigte Artikel")}
+              where="aus anderen Märkten"
+              onShowAll={() => persistSupermarket(null)}
+            />
           </TabsContent>
 
           <TabsContent value="unavailable" className="flex flex-col gap-6">
@@ -981,34 +980,35 @@ export function ShoppingListView({
 }
 
 /**
- * Banner shown above a tab's list when the active supermarket filter hides
- * some of that tab's items, with a shortcut to clear the filter.
+ * Quiet line at the end of a tab's list when the store filter hides some of
+ * its items: out of the way while shopping, there once you reach the bottom.
+ * "anzeigen" clears the filter.
  */
-function HiddenByStoreBanner({
+function HiddenByStoreHint({
   count,
+  noun,
+  where,
   onShowAll,
 }: {
   count: number;
+  noun: (count: number) => string;
+  where: string;
   onShowAll: () => void;
 }) {
+  if (count === 0) return null;
   return (
-    <div
+    <p
       role="status"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--color-accent)]/40 bg-[color-mix(in_srgb,var(--color-accent),transparent_92%)] px-4 py-3 text-sm text-[var(--color-fg)]"
+      className="-mt-3 text-center text-xs text-[var(--color-muted-fg)]"
     >
-      <span className="inline-flex items-center gap-2">
-        <EyeOff className="size-4 text-[var(--color-accent)]" />
-        <span>
-          <strong className="font-semibold">
-            {count} {count === 1 ? "Artikel ist" : "Artikel sind"}
-          </strong>{" "}
-          durch den Supermarkt-Filter ausgeblendet.
-        </span>
-      </span>
-      <Button variant="outline" size="sm" onClick={onShowAll}>
-        Alle anzeigen
-      </Button>
-    </div>
+      + {count} {noun(count)} {where} ·{" "}
+      <button
+        type="button"
+        onClick={onShowAll}
+        className="underline underline-offset-2 hover:text-[var(--color-fg)]"
+      >
+        anzeigen
+      </button>
+    </p>
   );
 }
-

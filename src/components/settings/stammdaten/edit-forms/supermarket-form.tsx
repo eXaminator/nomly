@@ -54,6 +54,7 @@ export type SupermarketItem = {
   subtitle?: string | null;
   bgColor?: string | null;
   textColor?: string | null;
+  logoPadding?: number | null;
   orderedCategoryCount: number;
 };
 
@@ -74,6 +75,7 @@ export function SupermarketForm({
     subtitle: item?.subtitle ?? "",
     bgColor: item?.bgColor ?? null,
     textColor: item?.textColor ?? null,
+    logoPadding: item?.logoPadding ?? null,
   });
   const [orderedCategories, setOrderedCategories] = React.useState<
     OrderedCategory[]
@@ -167,6 +169,7 @@ export function SupermarketForm({
         subtitle: appearance.subtitle.trim() || null,
         bgColor: appearance.bgColor,
         textColor: appearance.textColor,
+        logoPadding: appearance.logoPadding,
         orderedCategoryIds: orderedCategories.map((c) => c.categoryId),
         unavailableIngredientIds: unavailableArticles.map((a) => a.id),
       },
