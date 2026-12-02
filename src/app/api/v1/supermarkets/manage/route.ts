@@ -11,6 +11,7 @@ const upsertSchema = z.object({
   name: z.string().min(1),
   orderedCategoryIds: z.array(z.number().int().positive()).default([]),
   unavailableIngredientIds: z.array(z.number().int().positive()).default([]),
+  logoPath: z.string().nullable().optional(),
 });
 
 export function GET(request: Request) {

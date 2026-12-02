@@ -552,6 +552,9 @@ export const mealPlan = sqliteTable(
 export const supermarket = sqliteTable("supermarket", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),
+  /** Optional logo (`photos/<uuid>.webp`), shown in the shopping list's
+   *  store picker. Without one the store renders as a name pill. */
+  logoPath: text("logo_path"),
 });
 
 export const supermarketCategory = sqliteTable(

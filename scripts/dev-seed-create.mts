@@ -19,6 +19,7 @@
  *   - ical_feed          (private subscription URLs + cached calendar data)
  *   - recipe.photo_path  (the photo files are not part of the DB; locally they
  *                         would only render as broken images)
+ *   - supermarket.logo_path (same reason)
  * Kept: recipes, meal plans, articles, supermarkets, staples, shopping list,
  * purchase history, settings, and users + favorites (a dev login against the
  * same IdP maps to the same user, so favorites keep working).
@@ -102,6 +103,14 @@ db.transaction(() => {
   db.prepare("DELETE FROM api_token").run();
   db.prepare("DELETE FROM ical_feed").run();
   db.prepare("UPDATE recipe SET photo_path = NULL").run();
+  // Same for store logos — guarded, a dump from before the column existed
+  // simply has none.
+  const supermarketCols = db.prepare("PRAGMA table_info(supermarket)").all() as Array<{
+    name: string;
+  }>;
+  if (supermarketCols.some((c) => c.name === "logo_path")) {
+    db.prepare("UPDATE supermarket SET logo_path = NULL").run();
+  }
 })();
 
 const counts = Object.fromEntries(

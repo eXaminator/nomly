@@ -9,6 +9,8 @@ const DATA_DIR = process.env.PHOTO_DIR
   : resolve(process.cwd(), "data/photos");
 
 const MAX_EDGE_PX = 1600;
+/** Store logos render at most ~48px tall; 512px leaves room for hi-dpi. */
+export const LOGO_MAX_EDGE_PX = 512;
 const FILENAME_RE = /^[a-f0-9-]{36}\.webp$/i;
 
 function ensureDir(): void {
@@ -19,17 +21,21 @@ export type PhotoPath = `photos/${string}.webp`;
 
 /**
  * Accepts raw image bytes, normalizes to `.webp` at `<= 1600px` on the long
- * edge, and writes to `data/photos/<uuid>.webp`. Returns the path the recipe
- * row should store (e.g. `photos/abc.webp`).
+ * edge (or `maxEdgePx`), and writes to `data/photos/<uuid>.webp`. Returns
+ * the path the row should store (e.g. `photos/abc.webp`). Transparency is
+ * kept, which matters for logos.
  */
-export async function savePhotoBuffer(buf: Buffer): Promise<PhotoPath> {
+export async function savePhotoBuffer(
+  buf: Buffer,
+  { maxEdgePx = MAX_EDGE_PX }: { maxEdgePx?: number } = {},
+): Promise<PhotoPath> {
   ensureDir();
   const filename = `${randomUUID()}.webp` as const;
   const webp = await sharp(buf, { failOn: "error" })
     .rotate() // honour EXIF orientation
     .resize({
-      width: MAX_EDGE_PX,
-      height: MAX_EDGE_PX,
+      width: maxEdgePx,
+      height: maxEdgePx,
       fit: "inside",
       withoutEnlargement: true,
     })

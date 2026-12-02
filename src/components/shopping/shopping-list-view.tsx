@@ -3,7 +3,6 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowDownUp,
   CalendarClock,
   CalendarPlus,
   ChevronDown,
@@ -15,7 +14,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,12 +26,12 @@ import type { ShoppingItemView } from "@/lib/shopping/items";
 import {
   groupShoppingItems,
   isOpenAtStore,
-  type ShoppingSortMode,
   type SupermarketSummary,
 } from "@/lib/shopping/group-items";
 import { localDateIso } from "@/lib/shopping/local-date";
 import { countNeededItemsPerSupermarket } from "@/lib/shopping/supermarket-availability";
 import { resolveSupermarketDeepLink } from "@/lib/shopping/supermarket-deep-link";
+import { storesWithItems } from "@/lib/shopping/stores-with-items";
 import { ShoppingItemRow } from "./shopping-item-row";
 import { MarkRecipeUpdateDialog } from "./mark-recipe-update-dialog";
 import { ReplaceItemDialog } from "./replace-item-dialog";
@@ -82,8 +80,8 @@ import {
 import { kickSync } from "@/lib/shopping/offline/sync";
 
 const STORAGE_KEY = "nomly.shopping.supermarketId";
-/** Per-device opt-in for the learned walking order ("learned" | absent). */
-const SORT_MODE_KEY = "nomly.shopping.sortMode";
+/** Retired per-device sort toggle; the learned order now always applies. */
+const LEGACY_SORT_MODE_KEY = "nomly.shopping.sortMode";
 
 export type { SupermarketSummary } from "@/lib/shopping/group-items";
 
@@ -108,7 +106,6 @@ export function ShoppingListView({
   // the data-less offline shell) overwrite live local state. The mount
   // effect below seeds IDB from `initialItems` only when IDB is empty.
   const [supermarketId, setSupermarketId] = React.useState<number | null>(null);
-  const [sortMode, setSortMode] = React.useState<ShoppingSortMode>("category");
   // The device's calendar day — "gab es hier heute nicht" markers only hide
   // their item on that day. Unknown ("") during SSR/hydration so the server's
   // (possibly differently zoned) day can't cause a mismatch; re-checked every
@@ -311,19 +308,8 @@ export function ShoppingListView({
     } else if (action.storage === "clear") {
       window.localStorage.removeItem(STORAGE_KEY);
     }
-    if (window.localStorage.getItem(SORT_MODE_KEY) === "learned") {
-      setSortMode("learned");
-    }
+    window.localStorage.removeItem(LEGACY_SORT_MODE_KEY);
   }, [supermarkets]);
-
-  function toggleSortMode() {
-    setSortMode((prev) => {
-      const next: ShoppingSortMode = prev === "learned" ? "category" : "learned";
-      if (next === "learned") window.localStorage.setItem(SORT_MODE_KEY, "learned");
-      else window.localStorage.removeItem(SORT_MODE_KEY);
-      return next;
-    });
-  }
 
   function persistSupermarket(id: number | null) {
     clearGhosts();
@@ -567,10 +553,9 @@ export function ShoppingListView({
   const grouped = React.useMemo(
     () =>
       groupShoppingItems(withGhosts(items, ghosts, isOpen), supermarketId, supermarkets, {
-        sortMode,
         today,
       }),
-    [items, ghosts, isOpen, supermarketId, supermarkets, sortMode, today],
+    [items, ghosts, isOpen, supermarketId, supermarkets, today],
   );
   const notHereCount = grouped.unavailableHere.length + grouped.skippedHere.length;
 
@@ -594,9 +579,8 @@ export function ShoppingListView({
     }
   }, [activeTab, notHereCount]);
 
-  // How many still-needed items each supermarket carries — drives the count
-  // shown next to each store in the filter so it's easy to see which stores
-  // still have something to buy.
+  // How many still-needed items each supermarket carries — drives the badge
+  // on each store in the filter strip (and which stores appear there at all).
   const neededCounts = React.useMemo(
     () => countNeededItemsPerSupermarket(items, supermarkets, today),
     [items, supermarkets, today],
@@ -606,14 +590,7 @@ export function ShoppingListView({
   // done screen as "next stops" — when the current store is cleared, these are
   // by definition other stores, so tapping one switches the filter there.
   const nextStops = React.useMemo(
-    () =>
-      supermarkets
-        .map((s) => ({ id: s.id, name: s.name, count: neededCounts.get(s.id) ?? 0 }))
-        .filter((s) => s.count > 0)
-        .sort(
-          (a, b) =>
-            b.count - a.count || a.name.localeCompare(b.name, "de", { sensitivity: "base" }),
-        ),
+    () => storesWithItems(supermarkets, neededCounts),
     [supermarkets, neededCounts],
   );
 
@@ -646,8 +623,6 @@ export function ShoppingListView({
       />
     </li>
   );
-
-  const learnedWanted = sortMode === "learned" && supermarketId != null;
 
   return (
     <Tabs
@@ -734,10 +709,17 @@ export function ShoppingListView({
         </div>
 
         {items.length > 0 ? (
-          // On mobile the store filter stacks below the tabs (no room beside
-          // them); from sm up it sits pinned to the right.
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between md:gap-3">
-            <TabsList>
+          // The store strip gets its own full-width row above the tabs (the
+          // store picked decides what the tabs count); it scrolls sideways
+          // when there are more stores than fit.
+          <div className="flex flex-col gap-2">
+            <SupermarketFilter
+              value={supermarketId}
+              supermarkets={supermarkets}
+              neededCounts={neededCounts}
+              onChange={persistSupermarket}
+            />
+            <TabsList className="self-start">
               <TabsTrigger value="open">
                 Offen
                 <TabCount count={grouped.visibleOpen} />
@@ -753,36 +735,6 @@ export function ShoppingListView({
                 </TabsTrigger>
               ) : null}
             </TabsList>
-            <div className="flex items-center gap-1 sm:shrink-0">
-              {/* Sort toggle sits left of the store picker it belongs to. */}
-              {supermarketId != null ? (
-                <Button
-                  variant={sortMode === "learned" ? "secondary" : "ghost"}
-                  size="sm"
-                  className={cn(
-                    "shrink-0",
-                    sortMode === "learned" && "text-[var(--color-accent)]",
-                  )}
-                  onClick={toggleSortMode}
-                  aria-pressed={sortMode === "learned"}
-                  aria-label="Gelernte Reihenfolge"
-                  title={
-                    sortMode === "learned"
-                      ? "Gelernte Reihenfolge aktiv – tippen für Sortierung nach Kategorien"
-                      : "In der gelernten Abhak-Reihenfolge dieses Supermarkts sortieren"
-                  }
-                >
-                  <ArrowDownUp className="size-4" />
-                  <span className="hidden lg:inline">Gelernt</span>
-                </Button>
-              ) : null}
-              <SupermarketFilter
-                value={supermarketId}
-                supermarkets={supermarkets}
-                neededCounts={neededCounts}
-                onChange={persistSupermarket}
-              />
-            </div>
           </div>
         ) : null}
       </div>
@@ -809,14 +761,6 @@ export function ShoppingListView({
                     count={grouped.hiddenOpen}
                     onShowAll={() => persistSupermarket(null)}
                   />
-                ) : null}
-                {learnedWanted && !grouped.learnedOrderApplied ? (
-                  <p className="text-sm text-[var(--color-muted-fg)]">
-                    Für diesen Supermarkt gibt es noch keine gelernte
-                    Reihenfolge. Hake beim Einkaufen mit gewähltem Supermarkt
-                    ab, dann lernt Nomly mit. Bis dahin wird nach Kategorien
-                    sortiert.
-                  </p>
                 ) : null}
                 {grouped.openGroups.map((group) => (
                   <section key={group.key} className="flex flex-col gap-2">

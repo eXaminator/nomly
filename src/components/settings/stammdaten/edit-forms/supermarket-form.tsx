@@ -44,10 +44,12 @@ import {
 import { cn } from "@/lib/cn";
 
 import type { EditFormProps } from "../list-shell";
+import { LogoUpload } from "./logo-upload";
 
 export type SupermarketItem = {
   id: number;
   name: string;
+  logoPath: string | null;
   orderedCategoryCount: number;
 };
 
@@ -61,6 +63,9 @@ export function SupermarketForm({
   onPayloadChange,
 }: EditFormProps<SupermarketItem>) {
   const [name, setName] = React.useState(item?.name ?? "");
+  const [logoPath, setLogoPath] = React.useState<string | null>(
+    item?.logoPath ?? null,
+  );
   const [orderedCategories, setOrderedCategories] = React.useState<
     OrderedCategory[]
   >([]);
@@ -149,12 +154,13 @@ export function SupermarketForm({
     onPayloadChange(
       {
         name: trimmed,
+        logoPath,
         orderedCategoryIds: orderedCategories.map((c) => c.categoryId),
         unavailableIngredientIds: unavailableArticles.map((a) => a.id),
       },
       trimmed.length > 0,
     );
-  }, [name, orderedCategories, unavailableArticles, onPayloadChange]);
+  }, [name, logoPath, orderedCategories, unavailableArticles, onPayloadChange]);
 
   const remainingCategories = React.useMemo(() => {
     const taken = new Set(orderedCategories.map((c) => c.categoryId));
@@ -315,6 +321,15 @@ export function SupermarketForm({
             onChange={(e) => setName(e.target.value)}
             autoFocus
           />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label>Logo (optional)</Label>
+          <p className="text-xs text-[var(--color-muted-fg)]">
+            Wird auf der Einkaufsliste zur Auswahl des Supermarkts angezeigt.
+            Ohne Logo erscheint der Name.
+          </p>
+          <LogoUpload logoPath={logoPath} onChange={setLogoPath} />
         </div>
 
         <div className="flex flex-col gap-2">

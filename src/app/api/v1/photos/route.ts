@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
-import { savePhotoBuffer } from "@/lib/photos";
+import { LOGO_MAX_EDGE_PX, savePhotoBuffer } from "@/lib/photos";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 
+/** `?kind=logo` stores a small (logo-sized) image instead of a full photo. */
 export async function POST(request: Request) {
+  const kind = new URL(request.url).searchParams.get("kind");
   const ct = request.headers.get("content-type") ?? "";
   let buf: Buffer;
   if (ct.includes("multipart/form-data")) {
@@ -25,7 +27,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const path = await savePhotoBuffer(buf);
+    const path = await savePhotoBuffer(
+      buf,
+      kind === "logo" ? { maxEdgePx: LOGO_MAX_EDGE_PX } : undefined,
+    );
     return NextResponse.json({ path }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
