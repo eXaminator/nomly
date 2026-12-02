@@ -11,7 +11,7 @@ export type SupermarketSummary = {
   subtitle?: string | null;
   bgColor?: string | null;
   textColor?: string | null;
-  logoPadding?: number | null;
+  logoScale?: number | null;
   categories: Array<{ categoryId: number; sortOrder: number }>;
   /** Articles checked off at this store recently (its proven assortment);
    *  ranks the store strip. Frozen at page load like `learnedOrder`. */

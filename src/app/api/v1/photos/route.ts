@@ -58,7 +58,9 @@ export async function POST(request: Request) {
   try {
     const path = await savePhotoBuffer(
       buf,
-      kind === "logo" ? { maxEdgePx: LOGO_MAX_EDGE_PX } : undefined,
+      kind === "logo"
+        ? { maxEdgePx: LOGO_MAX_EDGE_PX, trimTransparent: true }
+        : undefined,
     );
     return NextResponse.json({ path }, { status: 201 });
   } catch (e) {

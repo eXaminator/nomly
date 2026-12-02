@@ -12,10 +12,11 @@ export type StoreStyle = {
 
 const HEX_RE = /^#([0-9a-f]{6})$/i;
 
-/** Space around a logo in its pill (px at the strip's size). 0 lets a
- *  full-bleed logo fill the pill edge to edge. */
-export const LOGO_PADDING_DEFAULT = 6;
-export const LOGO_PADDING_MAX = 14;
+/** How large a logo appears in its pill, in percent of the pill (which
+ *  always takes the logo's aspect ratio). 100 = edge to edge. */
+export const LOGO_SCALE_DEFAULT = 70;
+export const LOGO_SCALE_MIN = 30;
+export const LOGO_SCALE_MAX = 100;
 
 /** WCAG relative luminance of a `#rrggbb` color (0 = black, 1 = white). */
 export function relativeLuminance(hex: string): number {

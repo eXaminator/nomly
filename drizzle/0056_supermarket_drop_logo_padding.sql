@@ -1,0 +1,1 @@
+ALTER TABLE `supermarket` DROP COLUMN `logo_padding`;

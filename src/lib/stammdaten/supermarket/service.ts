@@ -9,7 +9,10 @@ import {
   supermarketCategory,
 } from "../../../db/schema.ts";
 import { PHOTO_PATH_RE } from "../../photo-path.ts";
-import { LOGO_PADDING_MAX } from "../../shopping/store-colors.ts";
+import {
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
+} from "../../shopping/store-colors.ts";
 import { getImpact } from "../shared/impact.ts";
 import { runMerge, MergeError, type MergeResult } from "../shared/merge.ts";
 import type { ImpactRow, Tx } from "../shared/types.ts";
@@ -33,8 +36,8 @@ export type SupermarketListItem = {
   /** Pill fill / text color in the store picker (`#rrggbb`), or null. */
   bgColor: string | null;
   textColor: string | null;
-  /** Space around the logo in its pill (px); null → default. */
-  logoPadding: number | null;
+  /** Logo size in its pill, percent (100 = edge to edge); null → default. */
+  logoScale: number | null;
   orderedCategoryCount: number;
 };
 
@@ -61,8 +64,8 @@ export type SupermarketUpsertInput = {
   subtitle?: string | null;
   bgColor?: string | null;
   textColor?: string | null;
-  /** 0…LOGO_PADDING_MAX px; null → default. */
-  logoPadding?: number | null;
+  /** LOGO_SCALE_MIN…LOGO_SCALE_MAX percent; null → default. */
+  logoScale?: number | null;
 };
 
 export class SupermarketStammdatenError extends Error {
@@ -167,7 +170,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
-            logoPadding: supermarket.logoPadding,
+            logoScale: supermarket.logoScale,
           })
           .from(supermarket)
           .orderBy(sql`unaccent(${supermarket.name})`)
@@ -182,7 +185,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
-            logoPadding: supermarket.logoPadding,
+            logoScale: supermarket.logoScale,
             })
             .from(supermarket)
             .where(sql`lower_u(${supermarket.name}) LIKE ${pattern}`)
@@ -198,7 +201,7 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
     subtitle: row.subtitle,
     bgColor: row.bgColor,
     textColor: row.textColor,
-    logoPadding: row.logoPadding,
+    logoScale: row.logoScale,
     orderedCategoryCount: counts.get(row.id) ?? 0,
   }));
 }
@@ -212,7 +215,7 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
             subtitle: supermarket.subtitle,
             bgColor: supermarket.bgColor,
             textColor: supermarket.textColor,
-            logoPadding: supermarket.logoPadding,
+            logoScale: supermarket.logoScale,
     })
     .from(supermarket)
     .where(eq(supermarket.id, id))
@@ -226,7 +229,7 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
     subtitle: row.subtitle,
     bgColor: row.bgColor,
     textColor: row.textColor,
-    logoPadding: row.logoPadding,
+    logoScale: row.logoScale,
     orderedCategoryCount: orderedCategories.length,
     orderedCategories,
     unavailableArticles: loadUnavailableArticles(id),
@@ -271,7 +274,7 @@ const SUBTITLE_MAX = 40;
 
 type StyleFields = Pick<
   SupermarketUpsertInput,
-  "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoPadding"
+  "logoPath" | "subtitle" | "bgColor" | "textColor" | "logoScale"
 >;
 
 /** Validates/normalizes the store-picker styling; keeps `undefined` (= leave
@@ -295,17 +298,17 @@ function validateStyle(input: SupermarketUpsertInput): StyleFields {
       );
     }
   }
-  const pad = input.logoPadding;
+  const scale = input.logoScale;
   if (
-    pad != null &&
-    (!Number.isInteger(pad) || pad < 0 || pad > LOGO_PADDING_MAX)
+    scale != null &&
+    (!Number.isInteger(scale) || scale < LOGO_SCALE_MIN || scale > LOGO_SCALE_MAX)
   ) {
     throw new SupermarketStammdatenError(
-      `Logo-Abstand muss zwischen 0 und ${LOGO_PADDING_MAX} liegen.`,
+      `Logo-Größe muss zwischen ${LOGO_SCALE_MIN} und ${LOGO_SCALE_MAX} % liegen.`,
     );
   }
   return {
-    logoPadding: pad,
+    logoScale: scale,
     logoPath: validateLogoPath(input.logoPath),
     subtitle,
     bgColor: color(input.bgColor, "Hintergrundfarbe"),
@@ -360,7 +363,7 @@ export function createSupermarket(
         subtitle: style.subtitle ?? null,
         bgColor: style.bgColor ?? null,
         textColor: style.textColor ?? null,
-        logoPadding: style.logoPadding ?? null,
+        logoScale: style.logoScale ?? null,
       })
       .returning({ id: supermarket.id })
       .all();
