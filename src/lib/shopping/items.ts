@@ -1055,6 +1055,12 @@ export type PatchOptions = {
    * `checked: true`.
    */
   countAsPurchase?: boolean;
+  /**
+   * The signed-in user who toggled the item (null/absent when unknown, e.g.
+   * an API-token call). Recorded on the purchase so the learned order can
+   * tell one person's walk from two people's interleaved check-offs.
+   */
+  userId?: number | null;
 };
 
 /** `id` when that supermarket exists, else null. */
@@ -1156,6 +1162,7 @@ export function patchItem(
           existing.ingredientId,
           stamp,
           existingSupermarketId(options.supermarketId),
+          options.userId ?? null,
         );
       } else {
         retractPurchaseForItem(tx, id);

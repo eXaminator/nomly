@@ -23,6 +23,18 @@ function trip(
   }));
 }
 
+/** One trip shopped by several people: [userId, ingredientId] in check-off
+ *  order, a minute apart. */
+function interleave(start: number, checks: Array<[number, number]>): PurchaseRow[] {
+  return checks.map(([userId, ingredientId], i) => ({
+    id: nextId++,
+    ingredientId,
+    categoryId: null,
+    purchasedAt: start + i * 60,
+    userId,
+  }));
+}
+
 const DAY = 24 * 60 * 60;
 
 function scores(rows: PurchaseRow[]) {
@@ -102,6 +114,53 @@ describe("computeLearnedOrder", () => {
     for (let d = 5; d < 5 + MAX_TRIPS; d++) rows.push(...trip(d * DAY, [1, 2]));
     const { ingredient } = scores(rows);
     expect(ingredient.has(9)).toBe(false);
+  });
+
+  it("keeps a faded article between its old neighbours through the pair chain", () => {
+    // Five trips ago 2 sat between 1 and 3; it hasn't been bought since.
+    const rows = [...trip(0, [1, 2, 3])];
+    for (let d = 1; d <= 5; d++) rows.push(...trip(d * DAY, [1, 3, 4, 5]));
+    expect(ranking(rows)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("chains two partial walks through a single shared pair", () => {
+    // An older one-person trip only saw 3 before 4 …
+    const solo = trip(0, [3, 4]);
+    // … then two people split up: A walks 1→2→3, B walks 4→5→6, interleaved.
+    const together = interleave(DAY, [
+      [1, 1], [2, 4], [1, 2], [2, 5], [1, 3], [2, 6],
+    ]);
+    expect(ranking([...solo, ...together])).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("lets one person's order beat a newer cross-person pair", () => {
+    // Store order 1 < 2. Alone: 1, 2, 3. Together, A is still at the shelf
+    // for 1 while B already ticks off 2 further on.
+    const alone = trip(0, [1, 2, 3]);
+    const together = interleave(DAY, [[2, 2], [1, 1], [1, 3]]);
+    const order = ranking([...alone, ...together]);
+    expect(order.indexOf(1)).toBeLessThan(order.indexOf(2));
+  });
+
+  it("uses a cross-person pair when nothing else speaks to it", () => {
+    const together = interleave(0, [[2, 2], [1, 1], [1, 3], [2, 4]]);
+    const order = ranking(together);
+    expect(order.indexOf(2)).toBeLessThan(order.indexOf(1));
+  });
+
+  it("lets an old one-person observation yield to a much newer cross-person one", () => {
+    const rows = [...trip(0, [1, 2, 3])];
+    // Many trips without 1 and 2 age the alone-observation away …
+    for (let d = 1; d <= 8; d++) rows.push(...trip(d * DAY, [3, 4, 5]));
+    // … then a joint trip has 2 before 1.
+    rows.push(...interleave(9 * DAY, [[2, 2], [1, 1], [1, 3]]));
+    const order = ranking(rows);
+    expect(order.indexOf(2)).toBeLessThan(order.indexOf(1));
+  });
+
+  it("treats rows without a user as one person (history before user tracking)", () => {
+    const rows = trip(0, [1, 2, 3]).map((r) => ({ ...r, userId: null }));
+    expect(ranking(rows)).toEqual([1, 2, 3]);
   });
 
   it("pools a category over its articles to place unseen articles", () => {

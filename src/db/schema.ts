@@ -754,6 +754,16 @@ export const ingredientPurchase = sqliteTable(
     supermarketId: integer("supermarket_id").references(() => supermarket.id, {
       onDelete: "set null",
     }),
+    /**
+     * Who checked the item off, or null (rows from before this was recorded,
+     * API-token calls without a session user, removed users). Within one
+     * shopping trip, check-offs by the same person are a reliable walking
+     * sequence; between two people who split up they are not, so the learned
+     * order weights those pairs down (see `lib/shopping/learned-order.ts`).
+     */
+    userId: integer("user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: integer("created_at").notNull().default(now),
   },
   (t) => [

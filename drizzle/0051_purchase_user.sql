@@ -1,0 +1,1 @@
+ALTER TABLE `ingredient_purchase` ADD `user_id` integer REFERENCES user(id) ON DELETE set null;

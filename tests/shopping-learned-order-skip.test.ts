@@ -81,6 +81,28 @@ describe("check-off records the active store", () => {
     expect(byItem.get(ctx.itemIds[1])).toBeNull();
   });
 
+  it("stores who checked it off, and keeps the purchase when that user goes", async () => {
+    const { db } = await import("@/db");
+    const s = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { patchItem } = await import("@/lib/shopping/items");
+    const [u] = db
+      .insert(s.user)
+      .values({ sub: `sub-${Date.now()}`, name: "Janine" })
+      .returning({ id: s.user.id })
+      .all();
+    patchItem(ctx.itemIds[0], { checked: true }, { supermarketId: ctx.storeId, userId: u.id });
+    patchItem(ctx.itemIds[1], { checked: true }, { supermarketId: ctx.storeId });
+    let byItem = new Map((await purchases()).map((r) => [r.shoppingItemId, r.userId]));
+    expect(byItem.get(ctx.itemIds[0])).toBe(u.id);
+    expect(byItem.get(ctx.itemIds[1])).toBeNull();
+
+    db.delete(s.user).where(eq(s.user.id, u.id)).run();
+    byItem = new Map((await purchases()).map((r) => [r.shoppingItemId, r.userId]));
+    expect(byItem.size).toBe(2);
+    expect(byItem.get(ctx.itemIds[0])).toBeNull();
+  });
+
   it("drops an unknown store to null instead of failing the check", async () => {
     const { patchItem } = await import("@/lib/shopping/items");
     const view = patchItem(ctx.itemIds[0], { checked: true }, { supermarketId: 999_999 });

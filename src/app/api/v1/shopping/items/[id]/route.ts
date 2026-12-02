@@ -6,6 +6,7 @@ import {
   recordMutation,
 } from "@/lib/shopping/offline/mutation-dedup";
 import { publishShoppingChanged } from "@/lib/shopping/realtime";
+import { getCurrentUser } from "@/lib/users/current";
 
 const patchSchema = z
   .object({
@@ -48,7 +49,19 @@ export async function PATCH(
     if (cached) return NextResponse.json(cached);
   }
   try {
-    const item = patchItem(id, patch, { clientStampedAt, supermarketId, countAsPurchase });
+    // Who checked it off feeds the learned walking order (one person's
+    // sequence counts more than two people's interleaved check-offs). Only a
+    // check that records a purchase needs it.
+    const userId =
+      patch.checked === true && countAsPurchase !== false
+        ? ((await getCurrentUser())?.id ?? null)
+        : null;
+    const item = patchItem(id, patch, {
+      clientStampedAt,
+      supermarketId,
+      countAsPurchase,
+      userId,
+    });
     const payload = { item };
     if (mutationId) recordMutation(mutationId, payload);
     publishShoppingChanged();
