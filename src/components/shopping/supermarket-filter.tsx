@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { storesWithItems } from "@/lib/shopping/stores-with-items";
+import { storePillColors } from "@/lib/shopping/store-colors";
 import type { SupermarketSummary } from "./shopping-list-view";
 
 type Props = {
@@ -12,6 +13,9 @@ type Props = {
   supermarkets: SupermarketSummary[];
   /** Per-supermarket count of still-needed items that store carries. */
   neededCounts: Map<number, number>;
+  /** Per-supermarket count of those already bought there before; ranks the
+   *  strip (see `countNeededAndProven`). */
+  provenCounts: Map<number, number>;
   onChange: (id: number | null) => void;
 };
 
@@ -24,11 +28,12 @@ export function SupermarketFilter({
   value,
   supermarkets,
   neededCounts,
+  provenCounts,
   onChange,
 }: Props) {
   const stores = React.useMemo(
-    () => storesWithItems(supermarkets, neededCounts, value),
-    [supermarkets, neededCounts, value],
+    () => storesWithItems(supermarkets, neededCounts, value, provenCounts),
+    [supermarkets, neededCounts, value, provenCounts],
   );
 
   if (stores.length === 0 && value == null) return null;
@@ -40,7 +45,7 @@ export function SupermarketFilter({
         aria-label="Supermarkt"
         // Padding keeps the corner badges inside the scroll box (overflow-x
         // clips vertically too).
-        className="-my-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-auto py-2 pl-0.5 pr-2 [scrollbar-width:none]"
+        className="-my-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-auto py-2 pl-1.5 pr-2 [scrollbar-width:none]"
       >
         {stores.map((s) => (
           <StoreChip
@@ -84,10 +89,10 @@ function StoreChip({
       type="button"
       role="radio"
       aria-checked={selected}
-      aria-label={`${store.name} (${count} Artikel)`}
-      title={store.name}
+      aria-label={`${storeLabel(store)} (${count} Artikel)`}
+      title={storeLabel(store)}
       onClick={onClick}
-      className="relative shrink-0 rounded-[var(--radius)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+      className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
     >
       <StoreMark store={store} selected={selected} />
       <span
@@ -105,53 +110,77 @@ function StoreChip({
   );
 }
 
+/** "Name – Untertitel" for tooltips and screen readers. */
+export function storeLabel(store: Pick<SupermarketSummary, "name" | "subtitle">): string {
+  const sub = store.subtitle?.trim();
+  return sub ? `${store.name} – ${sub}` : store.name;
+}
+
 /**
- * A store's logo on a white tile, or — without a logo — a pill with its name.
- * `size="lg"` is the bigger variant the done screen uses.
+ * A store as a filled pill: its logo, or — without one — its name, with the
+ * optional subtitle as a small line along the bottom. The fill and text color
+ * come from the store (`bgColor`/`textColor`), so the subtitle reads on the
+ * fill no matter what colors the logo itself uses. `size="lg"` is the bigger
+ * variant the done screen uses.
  */
 export function StoreMark({
   store,
   selected = false,
   size = "md",
 }: {
-  store: Pick<SupermarketSummary, "name" | "logoPath">;
+  store: Pick<
+    SupermarketSummary,
+    "name" | "logoPath" | "subtitle" | "bgColor" | "textColor"
+  >;
   selected?: boolean;
   size?: "md" | "lg";
 }) {
-  const ring = selected
-    ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]"
-    : "border-[var(--color-border)]";
-  if (store.logoPath) {
-    return (
-      <span
-        className={cn(
-          "flex items-center justify-center rounded-[var(--radius)] border bg-white",
-          size === "lg" ? "h-14 w-28 p-2" : "h-10 w-16 p-1",
-          ring,
-        )}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
+  const { background, color, themed } = storePillColors(store);
+  const lg = size === "lg";
+  const subtitle = store.subtitle?.trim() || null;
+  return (
+    <span
+      style={{ background, color }}
+      className={cn(
+        "flex flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full border",
+        lg ? "h-16 min-w-28 px-6" : "h-11 min-w-16 px-3.5",
+        themed ? "border-[var(--color-border)]" : "border-black/10",
+        selected &&
+          "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-bg)]",
+      )}
+    >
+      {store.logoPath ? (
+        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={`/api/v1/${store.logoPath}`}
           alt={store.name}
-          className="max-h-full max-w-full object-contain"
           draggable={false}
+          className={cn(
+            "min-h-0 object-contain",
+            lg
+              ? subtitle
+                ? "max-h-8 max-w-32"
+                : "max-h-11 max-w-32"
+              : subtitle
+                ? "max-h-5 max-w-20"
+                : "max-h-7 max-w-20",
+          )}
         />
-      </span>
-    );
-  }
-  return (
-    <span
-      className={cn(
-        "flex items-center whitespace-nowrap rounded-full border font-medium",
-        size === "lg" ? "h-14 px-6 text-base" : "h-10 px-4 text-sm",
-        selected
-          ? "bg-[color-mix(in_srgb,var(--color-accent),transparent_88%)] text-[var(--color-fg)]"
-          : "bg-[var(--color-card)] text-[var(--color-fg)]",
-        ring,
+      ) : (
+        <span className={cn("font-medium leading-tight", lg ? "text-base" : "text-sm")}>
+          {store.name}
+        </span>
       )}
-    >
-      {store.name}
+      {subtitle ? (
+        <span
+          className={cn(
+            "max-w-full truncate font-medium leading-none opacity-80",
+            lg ? "text-xs" : "text-[0.625rem]",
+          )}
+        >
+          {subtitle}
+        </span>
+      ) : null}
     </span>
   );
 }

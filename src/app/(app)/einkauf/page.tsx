@@ -1,7 +1,10 @@
 import { headers } from "next/headers";
 import { ShoppingListView } from "@/components/shopping/shopping-list-view";
 import { listShoppingItems } from "@/lib/shopping/items";
-import { loadLearnedOrders } from "@/lib/shopping/learned-order-db";
+import {
+  loadBoughtIngredientsByStore,
+  loadLearnedOrders,
+} from "@/lib/shopping/learned-order-db";
 import {
   getSupermarketDetail,
   listSupermarkets,
@@ -26,6 +29,7 @@ export default async function ShoppingPage() {
   // Learned walking order per store, frozen at page load on purpose: it must
   // not reshuffle the open list mid-trip as the user checks things off.
   const learnedOrders = loadLearnedOrders();
+  const boughtByStore = loadBoughtIngredientsByStore();
   const supermarkets = supermarketList
     .map((s) => getSupermarketDetail(s.id))
     .filter((s): s is NonNullable<typeof s> => s != null)
@@ -33,11 +37,15 @@ export default async function ShoppingPage() {
       id: s.id,
       name: s.name,
       logoPath: s.logoPath,
+      subtitle: s.subtitle,
+      bgColor: s.bgColor,
+      textColor: s.textColor,
       categories: s.orderedCategories.map((c) => ({
         categoryId: c.categoryId,
         sortOrder: c.sortOrder,
       })),
       learnedOrder: learnedOrders.get(s.id),
+      boughtIngredientIds: boughtByStore.get(s.id) ?? [],
     }));
   const planner = getPlannerSettings();
   const today = todayIso();

@@ -255,4 +255,16 @@ describe("skip today", () => {
     expect(action).toBe("reactivated");
     expect(item.skippedAt).toEqual([]);
   });
+
+  it("lists per store the articles bought there (the store strip's ranking basis)", async () => {
+    const { patchItem } = await import("@/lib/shopping/items");
+    const { loadBoughtIngredientsByStore } = await import("@/lib/shopping/learned-order-db");
+    patchItem(ctx.itemIds[0], { checked: true }, { supermarketId: ctx.storeId });
+    patchItem(ctx.itemIds[1], { checked: true }, { supermarketId: ctx.otherStoreId });
+    patchItem(ctx.itemIds[2], { checked: true });
+    const bought = loadBoughtIngredientsByStore();
+    expect(bought.get(ctx.storeId)).toEqual([ctx.ingredientIds[0]]);
+    expect(bought.get(ctx.otherStoreId)).toEqual([ctx.ingredientIds[1]]);
+    expect(bought.size).toBe(2);
+  });
 });

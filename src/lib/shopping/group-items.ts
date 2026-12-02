@@ -7,7 +7,14 @@ export type SupermarketSummary = {
   name: string;
   /** Logo shown in the store picker (`photos/<uuid>.webp`); null/absent → name pill. */
   logoPath?: string | null;
+  /** Store-picker styling (see `lib/shopping/store-colors.ts`). */
+  subtitle?: string | null;
+  bgColor?: string | null;
+  textColor?: string | null;
   categories: Array<{ categoryId: number; sortOrder: number }>;
+  /** Articles checked off at this store recently (its proven assortment);
+   *  ranks the store strip. Frozen at page load like `learnedOrder`. */
+  boughtIngredientIds?: number[];
   /** Walking order learned from past check-offs at this store, when any. */
   learnedOrder?: LearnedOrder;
 };

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { StoreMark } from "@/components/shopping/supermarket-filter";
 import { Button } from "@/components/ui/button";
 
 import { BulkSupermarketCategoryDialog } from "../bulk-supermarket-category-dialog";
@@ -28,17 +29,13 @@ const columns: ColumnDef<SupermarketItem>[] = [
   {
     key: "name",
     header: "Name",
+    // How the store shows up in the shopping list's store strip.
     cell: (item) => (
-      <span className="inline-flex items-center gap-2">
-        {item.logoPath ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={`/api/v1/${item.logoPath}`}
-            alt=""
-            className="h-6 w-10 shrink-0 rounded-sm bg-white object-contain"
-          />
+      <span className="inline-flex items-center gap-3">
+        <StoreMark store={item} />
+        {item.logoPath || item.subtitle ? (
+          <span className="font-medium">{item.name}</span>
         ) : null}
-        <span className="font-medium">{item.name}</span>
       </span>
     ),
     sortValue: (item) => item.name,

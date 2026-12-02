@@ -27,6 +27,11 @@ export type SupermarketListItem = {
   name: string;
   /** `photos/<uuid>.webp`, or null when the store has no logo. */
   logoPath: string | null;
+  /** Short line shown under the logo/name in the store picker. */
+  subtitle: string | null;
+  /** Pill fill / text color in the store picker (`#rrggbb`), or null. */
+  bgColor: string | null;
+  textColor: string | null;
   orderedCategoryCount: number;
 };
 
@@ -48,6 +53,11 @@ export type SupermarketUpsertInput = {
   /** Logo path from `POST /api/v1/photos?kind=logo`; null removes it.
    *  Omitted = leave unchanged on update / none on create. */
   logoPath?: string | null;
+  /** Store-picker styling. Each: omitted = unchanged on update / none on
+   *  create; null or "" clears it. */
+  subtitle?: string | null;
+  bgColor?: string | null;
+  textColor?: string | null;
 };
 
 export class SupermarketStammdatenError extends Error {
@@ -149,6 +159,9 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
             id: supermarket.id,
             name: supermarket.name,
             logoPath: supermarket.logoPath,
+            subtitle: supermarket.subtitle,
+            bgColor: supermarket.bgColor,
+            textColor: supermarket.textColor,
           })
           .from(supermarket)
           .orderBy(sql`unaccent(${supermarket.name})`)
@@ -160,6 +173,9 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
               id: supermarket.id,
               name: supermarket.name,
               logoPath: supermarket.logoPath,
+            subtitle: supermarket.subtitle,
+            bgColor: supermarket.bgColor,
+            textColor: supermarket.textColor,
             })
             .from(supermarket)
             .where(sql`lower_u(${supermarket.name}) LIKE ${pattern}`)
@@ -172,6 +188,9 @@ export function listSupermarkets(query?: string): SupermarketListItem[] {
     id: row.id,
     name: row.name,
     logoPath: row.logoPath,
+    subtitle: row.subtitle,
+    bgColor: row.bgColor,
+    textColor: row.textColor,
     orderedCategoryCount: counts.get(row.id) ?? 0,
   }));
 }
@@ -182,6 +201,9 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
       id: supermarket.id,
       name: supermarket.name,
       logoPath: supermarket.logoPath,
+            subtitle: supermarket.subtitle,
+            bgColor: supermarket.bgColor,
+            textColor: supermarket.textColor,
     })
     .from(supermarket)
     .where(eq(supermarket.id, id))
@@ -192,6 +214,9 @@ export function getSupermarketDetail(id: number): SupermarketDetail | null {
     id: row.id,
     name: row.name,
     logoPath: row.logoPath,
+    subtitle: row.subtitle,
+    bgColor: row.bgColor,
+    textColor: row.textColor,
     orderedCategoryCount: orderedCategories.length,
     orderedCategories,
     unavailableArticles: loadUnavailableArticles(id),
@@ -231,6 +256,50 @@ function validateLogoPath(path: string | null | undefined): string | null | unde
   return path;
 }
 
+const COLOR_RE = /^#[0-9a-f]{6}$/i;
+const SUBTITLE_MAX = 40;
+
+type StyleFields = Pick<
+  SupermarketUpsertInput,
+  "logoPath" | "subtitle" | "bgColor" | "textColor"
+>;
+
+/** Validates/normalizes the store-picker styling; keeps `undefined` (= leave
+ *  unchanged) apart from null (= clear). */
+function validateStyle(input: SupermarketUpsertInput): StyleFields {
+  const color = (v: string | null | undefined, label: string) => {
+    if (v === undefined) return undefined;
+    const t = v?.trim() ?? "";
+    if (t === "") return null;
+    if (!COLOR_RE.test(t)) {
+      throw new SupermarketStammdatenError(`Ungültige ${label}: ${t}`);
+    }
+    return t.toLowerCase();
+  };
+  let subtitle: string | null | undefined = input.subtitle;
+  if (subtitle !== undefined) {
+    subtitle = subtitle?.trim().replace(/\s+/g, " ") || null;
+    if (subtitle && subtitle.length > SUBTITLE_MAX) {
+      throw new SupermarketStammdatenError(
+        `Untertitel ist zu lang (max. ${SUBTITLE_MAX} Zeichen).`,
+      );
+    }
+  }
+  return {
+    logoPath: validateLogoPath(input.logoPath),
+    subtitle,
+    bgColor: color(input.bgColor, "Hintergrundfarbe"),
+    textColor: color(input.textColor, "Textfarbe"),
+  };
+}
+
+/** Drops the `undefined` fields so an update leaves them alone. */
+function definedOnly(style: StyleFields): Partial<Record<keyof StyleFields, string | null>> {
+  return Object.fromEntries(
+    Object.entries(style).filter(([, v]) => v !== undefined),
+  ) as Partial<Record<keyof StyleFields, string | null>>;
+}
+
 function validateOrderedCategoryIds(ids: number[]): number[] {
   const dedup = Array.from(new Set(ids));
   if (dedup.length !== ids.length) {
@@ -260,12 +329,18 @@ export function createSupermarket(
 ): SupermarketDetail {
   const name = validateName0({ name: input.name });
   const orderedCategoryIds = validateOrderedCategoryIds(input.orderedCategoryIds);
-  const logoPath = validateLogoPath(input.logoPath) ?? null;
+  const style = validateStyle(input);
 
   const id = db.transaction((tx) => {
     const inserted = tx
       .insert(supermarket)
-      .values({ name, logoPath })
+      .values({
+        name,
+        logoPath: style.logoPath ?? null,
+        subtitle: style.subtitle ?? null,
+        bgColor: style.bgColor ?? null,
+        textColor: style.textColor ?? null,
+      })
       .returning({ id: supermarket.id })
       .all();
     const newId = inserted[0].id;
@@ -300,11 +375,11 @@ export function updateSupermarket(
 
   const name = validateName0({ name: input.name }, id);
   const orderedCategoryIds = validateOrderedCategoryIds(input.orderedCategoryIds);
-  const logoPath = validateLogoPath(input.logoPath);
+  const style = definedOnly(validateStyle(input));
 
   db.transaction((tx) => {
     tx.update(supermarket)
-      .set(logoPath === undefined ? { name } : { name, logoPath })
+      .set({ name, ...style })
       .where(eq(supermarket.id, id))
       .run();
     tx.delete(supermarketCategory)

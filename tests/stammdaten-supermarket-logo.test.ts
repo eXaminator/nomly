@@ -66,3 +66,44 @@ describe("supermarket logo", () => {
     ).toThrow(s.SupermarketStammdatenError);
   });
 });
+
+describe("supermarket subtitle and colors", () => {
+  it("stores, normalizes, keeps and clears them", async () => {
+    const s = await service();
+    const created = s.createSupermarket({
+      name: "Rewe City",
+      orderedCategoryIds: [],
+      subtitle: "  Am   Bahnhof ",
+      bgColor: "#CC0000",
+      textColor: "#ffffff",
+    });
+    expect(created).toMatchObject({
+      subtitle: "Am Bahnhof",
+      bgColor: "#cc0000",
+      textColor: "#ffffff",
+    });
+    // Omitted on update: unchanged.
+    expect(s.updateSupermarket(created.id, { name: "Rewe City", orderedCategoryIds: [] }))
+      .toMatchObject({ subtitle: "Am Bahnhof", bgColor: "#cc0000" });
+    // Empty / null: cleared.
+    expect(
+      s.updateSupermarket(created.id, {
+        name: "Rewe City",
+        orderedCategoryIds: [],
+        subtitle: "",
+        bgColor: null,
+        textColor: "",
+      }),
+    ).toMatchObject({ subtitle: null, bgColor: null, textColor: null });
+  });
+
+  it("rejects a color that isn't #rrggbb and an overlong subtitle", async () => {
+    const s = await service();
+    expect(() =>
+      s.createSupermarket({ name: "A", orderedCategoryIds: [], bgColor: "red" }),
+    ).toThrow(s.SupermarketStammdatenError);
+    expect(() =>
+      s.createSupermarket({ name: "B", orderedCategoryIds: [], subtitle: "x".repeat(41) }),
+    ).toThrow(s.SupermarketStammdatenError);
+  });
+});

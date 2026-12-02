@@ -60,3 +60,35 @@ export function loadLearnedOrders(
   }
   return result;
 }
+
+/**
+ * Per supermarket, the articles checked off there in the last
+ * {@link WINDOW_SECONDS} — the store's proven assortment. The store strip
+ * ranks stores by how many open articles fall into it, so the stores you
+ * actually shop at rise without anyone maintaining availability by hand.
+ */
+export function loadBoughtIngredientsByStore(
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Map<number, number[]> {
+  const rows = db
+    .selectDistinct({
+      supermarketId: ingredientPurchase.supermarketId,
+      ingredientId: ingredientPurchase.ingredientId,
+    })
+    .from(ingredientPurchase)
+    .where(
+      and(
+        isNotNull(ingredientPurchase.supermarketId),
+        gt(ingredientPurchase.purchasedAt, nowSeconds - WINDOW_SECONDS),
+      ),
+    )
+    .all();
+  const out = new Map<number, number[]>();
+  for (const r of rows) {
+    const storeId = r.supermarketId as number;
+    const list = out.get(storeId) ?? [];
+    list.push(r.ingredientId);
+    out.set(storeId, list);
+  }
+  return out;
+}

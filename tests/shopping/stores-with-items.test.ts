@@ -36,3 +36,35 @@ describe("storesWithItems", () => {
     expect(storesWithItems(stores, new Map())).toEqual([]);
   });
 });
+
+describe("storesWithItems ranked by past availability", () => {
+  it("puts stores with more already-bought open articles first, whatever their total", () => {
+    // Lidl is rarely visited: everything counts as available there, nothing proven.
+    const counts = new Map([
+      [1, 6],
+      [2, 4],
+      [4, 12],
+    ]);
+    const proven = new Map([
+      [1, 5],
+      [2, 4],
+      [4, 0],
+    ]);
+    expect(storesWithItems(stores, counts, null, proven).map((s) => s.name)).toEqual([
+      "Rewe",
+      "Aldi",
+      "Lidl",
+    ]);
+  });
+
+  it("falls back to the total when nothing is proven yet", () => {
+    const counts = new Map([
+      [1, 2],
+      [4, 3],
+    ]);
+    expect(storesWithItems(stores, counts, null, new Map()).map((s) => s.name)).toEqual([
+      "Lidl",
+      "Rewe",
+    ]);
+  });
+});
