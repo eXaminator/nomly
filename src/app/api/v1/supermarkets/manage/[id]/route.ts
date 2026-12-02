@@ -17,6 +17,9 @@ const updateSchema = z.object({
   orderedCategoryIds: z.array(z.number().int().positive()).default([]),
   unavailableIngredientIds: z.array(z.number().int().positive()).default([]),
   logoPath: z.string().nullable().optional(),
+  subtitle: z.string().nullable().optional(),
+  bgColor: z.string().nullable().optional(),
+  textColor: z.string().nullable().optional(),
 });
 
 export async function GET(

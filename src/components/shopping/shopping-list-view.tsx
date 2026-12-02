@@ -29,7 +29,7 @@ import {
   type SupermarketSummary,
 } from "@/lib/shopping/group-items";
 import { localDateIso } from "@/lib/shopping/local-date";
-import { countNeededItemsPerSupermarket } from "@/lib/shopping/supermarket-availability";
+import { countNeededAndProven } from "@/lib/shopping/supermarket-availability";
 import { resolveSupermarketDeepLink } from "@/lib/shopping/supermarket-deep-link";
 import { storesWithItems } from "@/lib/shopping/stores-with-items";
 import { ShoppingItemRow } from "./shopping-item-row";
@@ -584,19 +584,21 @@ export function ShoppingListView({
     }
   }, [activeTab, notHereCount]);
 
-  // How many still-needed items each supermarket carries — drives the badge
-  // on each store in the filter strip (and which stores appear there at all).
-  const neededCounts = React.useMemo(
-    () => countNeededItemsPerSupermarket(items, supermarkets, today),
+  // How many still-needed items each supermarket carries (`total`: the badge,
+  // and which stores appear in the strip at all), and how many of those were
+  // bought there before (`proven`: past availability, which ranks the strip —
+  // stores you actually shop at rise on their own).
+  const { total: neededCounts, proven: provenCounts } = React.useMemo(
+    () => countNeededAndProven(items, supermarkets, today),
     [items, supermarkets, today],
   );
 
-  // Stores that still have unchecked items, most-loaded first. Shown on the
-  // done screen as "next stops" — when the current store is cleared, these are
-  // by definition other stores, so tapping one switches the filter there.
+  // Stores that still have unchecked items, ranked like the strip. Shown on
+  // the done screen as "next stops" — when the current store is cleared, these
+  // are by definition other stores, so tapping one switches the filter there.
   const nextStops = React.useMemo(
-    () => storesWithItems(supermarkets, neededCounts),
-    [supermarkets, neededCounts],
+    () => storesWithItems(supermarkets, neededCounts, null, provenCounts),
+    [supermarkets, neededCounts, provenCounts],
   );
 
   const renderRow = (item: ShoppingItemView, trailingAction?: React.ReactNode) => (
@@ -722,6 +724,7 @@ export function ShoppingListView({
               value={supermarketId}
               supermarkets={supermarkets}
               neededCounts={neededCounts}
+              provenCounts={provenCounts}
               onChange={persistSupermarket}
             />
             {/* Full width on phones, tabs sharing it by their content width

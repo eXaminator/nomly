@@ -555,6 +555,13 @@ export const supermarket = sqliteTable("supermarket", {
   /** Optional logo (`photos/<uuid>.webp`), shown in the shopping list's
    *  store picker. Without one the store renders as a name pill. */
   logoPath: text("logo_path"),
+  /** Short line under the logo/name in the store picker (e.g. "Bahnhof"). */
+  subtitle: text("subtitle"),
+  /** Pill fill in the store picker, `#rrggbb`; null → theme default. */
+  bgColor: text("bg_color"),
+  /** Name/subtitle color on that pill, `#rrggbb`; null → picked for
+   *  contrast against the fill. */
+  textColor: text("text_color"),
 });
 
 export const supermarketCategory = sqliteTable(

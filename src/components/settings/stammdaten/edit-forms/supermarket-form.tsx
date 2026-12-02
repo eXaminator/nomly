@@ -45,11 +45,15 @@ import { cn } from "@/lib/cn";
 
 import type { EditFormProps } from "../list-shell";
 import { LogoUpload } from "./logo-upload";
+import { StoreAppearance, type StoreAppearanceValue } from "./store-appearance";
 
 export type SupermarketItem = {
   id: number;
   name: string;
   logoPath: string | null;
+  subtitle?: string | null;
+  bgColor?: string | null;
+  textColor?: string | null;
   orderedCategoryCount: number;
 };
 
@@ -66,6 +70,11 @@ export function SupermarketForm({
   const [logoPath, setLogoPath] = React.useState<string | null>(
     item?.logoPath ?? null,
   );
+  const [appearance, setAppearance] = React.useState<StoreAppearanceValue>({
+    subtitle: item?.subtitle ?? "",
+    bgColor: item?.bgColor ?? null,
+    textColor: item?.textColor ?? null,
+  });
   const [orderedCategories, setOrderedCategories] = React.useState<
     OrderedCategory[]
   >([]);
@@ -155,12 +164,22 @@ export function SupermarketForm({
       {
         name: trimmed,
         logoPath,
+        subtitle: appearance.subtitle.trim() || null,
+        bgColor: appearance.bgColor,
+        textColor: appearance.textColor,
         orderedCategoryIds: orderedCategories.map((c) => c.categoryId),
         unavailableIngredientIds: unavailableArticles.map((a) => a.id),
       },
       trimmed.length > 0,
     );
-  }, [name, logoPath, orderedCategories, unavailableArticles, onPayloadChange]);
+  }, [
+    name,
+    logoPath,
+    appearance,
+    orderedCategories,
+    unavailableArticles,
+    onPayloadChange,
+  ]);
 
   const remainingCategories = React.useMemo(() => {
     const taken = new Set(orderedCategories.map((c) => c.categoryId));
@@ -327,10 +346,17 @@ export function SupermarketForm({
           <Label>Logo (optional)</Label>
           <p className="text-xs text-[var(--color-muted-fg)]">
             Wird auf der Einkaufsliste zur Auswahl des Supermarkts angezeigt.
-            Ohne Logo erscheint der Name.
+            Ohne Logo erscheint der Name. Hochladen oder per URL laden.
           </p>
           <LogoUpload logoPath={logoPath} onChange={setLogoPath} />
         </div>
+
+        <StoreAppearance
+          name={name}
+          logoPath={logoPath}
+          value={appearance}
+          onChange={setAppearance}
+        />
 
         <div className="flex flex-col gap-2">
           <Label>Nicht verfügbare Artikel</Label>

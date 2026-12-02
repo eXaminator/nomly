@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  countNeededAndProven,
   countNeededItemsPerSupermarket,
   type NeededItem,
   type SupermarketCarry,
@@ -82,5 +83,26 @@ describe("countNeededItemsPerSupermarket", () => {
     expect(today.get(20)).toBe(1);
     const tomorrow = countNeededItemsPerSupermarket([skipped], SUPERMARKETS, "2026-10-23");
     expect(tomorrow.get(10)).toBe(1);
+  });
+});
+
+describe("countNeededAndProven", () => {
+  it("counts per store the needed items already bought there", () => {
+    const stores: SupermarketCarry[] = [
+      { ...SUPERMARKETS[0], boughtIngredientIds: [100, 101] },
+      { ...SUPERMARKETS[1], boughtIngredientIds: [100, 102] },
+    ];
+    const items = [
+      item({ refId: 100 }),
+      item({ refId: 101, categoryId: 2 }), // only Rewe carries category 2
+      item({ refId: 102, unavailableSupermarketIds: [20] }), // not at Aldi after all
+      item({ refId: 103 }),
+      item({ refId: 101, checked: true }),
+    ];
+    const { total, proven } = countNeededAndProven(items, stores, "2026-12-02");
+    expect(total.get(10)).toBe(4);
+    expect(proven.get(10)).toBe(2);
+    expect(total.get(20)).toBe(2);
+    expect(proven.get(20)).toBe(1);
   });
 });

@@ -3,9 +3,12 @@
 import { PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SupermarketSummary } from "@/lib/shopping/group-items";
-import { StoreMark } from "./supermarket-filter";
+import { StoreMark, storeLabel } from "./supermarket-filter";
 
-export type NextStop = Pick<SupermarketSummary, "id" | "name" | "logoPath"> & {
+export type NextStop = Pick<
+  SupermarketSummary,
+  "id" | "name" | "logoPath" | "subtitle" | "bgColor" | "textColor"
+> & {
   count: number;
 };
 
@@ -63,9 +66,9 @@ export function ShoppingDoneState({
                     <button
                       type="button"
                       onClick={() => onPickStore(stop.id)}
-                      aria-label={`${stop.name}: ${stop.count} Artikel`}
-                      title={stop.name}
-                      className="relative rounded-[var(--radius)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
+                      aria-label={`${storeLabel(stop)}: ${stop.count} Artikel`}
+                      title={storeLabel(stop)}
+                      className="relative rounded-full transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]"
                     >
                       <StoreMark store={stop} size="lg" />
                       <span

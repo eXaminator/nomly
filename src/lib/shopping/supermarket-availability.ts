@@ -11,6 +11,8 @@
 import { isSkippedToday, localDateIso } from "./local-date.ts";
 
 export type NeededItem = {
+  /** The article (ingredient id); matched against a store's bought list. */
+  refId?: number;
   checked: boolean;
   categoryId: number | null;
   unavailableSupermarketIds: number[];
@@ -21,6 +23,17 @@ export type NeededItem = {
 export type SupermarketCarry = {
   id: number;
   categories: ReadonlyArray<{ categoryId: number }>;
+  /** Articles checked off at this store recently (see group-items). */
+  boughtIngredientIds?: ReadonlyArray<number>;
+};
+
+export type NeededCounts = {
+  /** Unchecked items the store carries — the number on its badge. */
+  total: Map<number, number>;
+  /** Of those, the ones already bought there before: past availability,
+   *  which ranks the store strip. Stores you go to often have bought more,
+   *  so they rise on their own; specialty shops only for what they sold. */
+  proven: Map<number, number>;
 };
 
 /**
@@ -34,11 +47,24 @@ export function countNeededItemsPerSupermarket(
   supermarkets: ReadonlyArray<SupermarketCarry>,
   today: string = localDateIso(),
 ): Map<number, number> {
+  return countNeededAndProven(items, supermarkets, today).total;
+}
+
+/** {@link countNeededItemsPerSupermarket} plus the "bought here before" share. */
+export function countNeededAndProven(
+  items: ReadonlyArray<NeededItem>,
+  supermarkets: ReadonlyArray<SupermarketCarry>,
+  today: string = localDateIso(),
+): NeededCounts {
   const counts = new Map<number, number>();
+  const proven = new Map<number, number>();
   const carriedById = new Map<number, Set<number>>();
+  const boughtById = new Map<number, Set<number>>();
   for (const s of supermarkets) {
     counts.set(s.id, 0);
+    proven.set(s.id, 0);
     carriedById.set(s.id, new Set(s.categories.map((c) => c.categoryId)));
+    boughtById.set(s.id, new Set(s.boughtIngredientIds ?? []));
   }
 
   for (const item of items) {
@@ -54,8 +80,11 @@ export function countNeededItemsPerSupermarket(
         continue;
       }
       counts.set(s.id, counts.get(s.id)! + 1);
+      if (item.refId != null && boughtById.get(s.id)!.has(item.refId)) {
+        proven.set(s.id, proven.get(s.id)! + 1);
+      }
     }
   }
 
-  return counts;
+  return { total: counts, proven };
 }
