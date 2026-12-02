@@ -83,6 +83,11 @@ const STORAGE_KEY = "nomly.shopping.supermarketId";
 /** Retired per-device sort toggle; the learned order now always applies. */
 const LEGACY_SORT_MODE_KEY = "nomly.shopping.sortMode";
 
+/** Shopping tabs: grow from their content width, tighter padding on phones.
+ *  gap-0: the count pill brings its own left margin. */
+const SHOPPING_TAB =
+  "flex-auto gap-0 px-1.5 min-[400px]:px-2.5 sm:flex-none sm:px-3";
+
 export type { SupermarketSummary } from "@/lib/shopping/group-items";
 
 type Props = {
@@ -719,17 +724,21 @@ export function ShoppingListView({
               neededCounts={neededCounts}
               onChange={persistSupermarket}
             />
-            <TabsList className="self-start">
-              <TabsTrigger value="open">
+            {/* Full width on phones, tabs sharing it by their content width
+                (flex-auto: content as basis, the rest split evenly) — never
+                wrapping a label; on a very narrow screen it scrolls instead.
+                From sm up it shrinks to its content. */}
+            <TabsList className="w-full overflow-x-auto [scrollbar-width:none] sm:w-auto sm:self-start">
+              <TabsTrigger value="open" className={SHOPPING_TAB}>
                 Offen
                 <TabCount count={grouped.visibleOpen} />
               </TabsTrigger>
-              <TabsTrigger value="checked">
+              <TabsTrigger value="checked" className={SHOPPING_TAB}>
                 Erledigt
                 <TabCount count={grouped.visibleChecked} />
               </TabsTrigger>
               {supermarketId != null && notHereCount > 0 ? (
-                <TabsTrigger value="unavailable">
+                <TabsTrigger value="unavailable" className={SHOPPING_TAB}>
                   Nicht verfügbar
                   <TabCount count={notHereCount} />
                 </TabsTrigger>

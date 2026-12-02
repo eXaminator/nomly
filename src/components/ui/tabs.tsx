@@ -28,7 +28,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius)-0.25rem)] px-3 py-1.5 font-medium text-[var(--color-muted-fg)] transition-colors",
+        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius)-0.25rem)] px-3 py-1.5 font-medium text-[var(--color-muted-fg)] transition-colors",
         "hover:text-[var(--color-fg)]",
         "data-[state=active]:bg-[var(--color-card)] data-[state=active]:text-[var(--color-fg)] data-[state=active]:shadow-sm",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
