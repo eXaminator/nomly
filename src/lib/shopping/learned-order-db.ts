@@ -23,6 +23,7 @@ export function loadLearnedOrders(
       ingredientId: ingredientPurchase.ingredientId,
       categoryId: ingredient.defaultCategoryId,
       purchasedAt: ingredientPurchase.purchasedAt,
+      userId: ingredientPurchase.userId,
     })
     .from(ingredientPurchase)
     .innerJoin(ingredient, eq(ingredient.id, ingredientPurchase.ingredientId))
@@ -48,6 +49,7 @@ export function loadLearnedOrders(
       ingredientId: r.ingredientId,
       categoryId: r.categoryId,
       purchasedAt: r.purchasedAt,
+      userId: r.userId,
     });
     byStore.set(storeId, list);
   }

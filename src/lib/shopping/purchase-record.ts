@@ -19,7 +19,9 @@ type Db = typeof db | Tx;
  * `supermarketId` is the store filter that was active at check-off (null when
  * none was); the per-store check-off sequence feeds the learned walking order.
  * The caller must pass an existing store id or null — the column is a real
- * foreign key.
+ * foreign key. `userId` is who checked it off (null when unknown) — the
+ * learned order trusts a sequence by one person more than pairs interleaved
+ * from two people who split up; it must also be an existing user id or null.
  */
 export function recordPurchaseForCheck(
   handle: Db,
@@ -27,6 +29,7 @@ export function recordPurchaseForCheck(
   ingredientId: number,
   purchasedAt: number,
   supermarketId: number | null = null,
+  userId: number | null = null,
 ): void {
   handle
     .delete(ingredientPurchase)
@@ -34,7 +37,13 @@ export function recordPurchaseForCheck(
     .run();
   handle
     .insert(ingredientPurchase)
-    .values({ ingredientId, shoppingItemId: itemId, purchasedAt, supermarketId })
+    .values({
+      ingredientId,
+      shoppingItemId: itemId,
+      purchasedAt,
+      supermarketId,
+      userId,
+    })
     .run();
 }
 
