@@ -162,7 +162,7 @@ export function ReasonForm({
   return (
     <form
       // Keeps DialogContent's header/body/footer column layout intact.
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex flex-[1_0_auto] flex-col sm:min-h-0 sm:flex-1"
       onSubmit={(e) => {
         e.preventDefault();
         submit();

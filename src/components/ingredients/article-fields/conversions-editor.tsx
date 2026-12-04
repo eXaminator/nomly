@@ -12,19 +12,22 @@ import {
   resolveUnitPick,
 } from "@/components/units/unit-picker";
 
-import { newConversionDraft, type ConversionDraft } from "./types";
+import { newConversionDraft, type ConversionDraft, type UnitPick } from "./types";
 
 /** Per-ingredient unit-conversion editor ("1 ⟨von⟩ = ⟨Menge⟩ ⟨nach⟩").
- *  Controlled — the parent owns the draft list. */
+ *  Controlled — the parent owns the draft list. `defaultFrom` (the
+ *  ingredient's default unit, saved or not) pre-fills ⟨von⟩ on new rows. */
 export function ConversionsEditor({
   value,
   onChange,
+  defaultFrom = null,
 }: {
   value: ConversionDraft[];
   onChange: (value: ConversionDraft[]) => void;
+  defaultFrom?: UnitPick;
 }) {
   function add() {
-    onChange([...value, newConversionDraft()]);
+    onChange([...value, newConversionDraft(defaultFrom)]);
   }
 
   function update(key: string, partial: Partial<ConversionDraft>) {
@@ -49,9 +52,12 @@ export function ConversionsEditor({
         <ul className="flex flex-col divide-y divide-[var(--color-border)] overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)]">
           {value.map((c) => (
             <li key={c.key} className="flex flex-col gap-2 px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted-fg)]">
-                <span className="shrink-0">1</span>
-                <div className="min-w-0 flex-1">
+              {/* Phones: two lines — "1 ⟨von⟩ ✕" over "= ⟨Menge⟩ ⟨nach⟩" — so
+                  both unit pickers keep a readable width. From `sm` up one
+                  line: "1 ⟨von⟩ = ⟨Menge⟩ ⟨nach⟩ ✕". */}
+              <div className="grid grid-cols-[1rem_6rem_minmax(0,1fr)_auto] items-center gap-2 text-xs text-[var(--color-muted-fg)] sm:grid-cols-[auto_minmax(0,1fr)_auto_5rem_minmax(0,1fr)_auto]">
+                <span className="col-start-1 row-start-1 text-center">1</span>
+                <div className="col-span-2 col-start-2 row-start-1 min-w-0 sm:col-span-1">
                   <SelectSearch
                     value={c.from}
                     onChange={(p) => update(c.key, { from: resolveUnitPick(p) })}
@@ -59,8 +65,10 @@ export function ConversionsEditor({
                     placeholder="von Einheit"
                   />
                 </div>
-                <span className="shrink-0">=</span>
-                <div className="w-20">
+                <span className="col-start-1 row-start-2 text-center sm:col-start-3 sm:row-start-1">
+                  =
+                </span>
+                <div className="col-start-2 row-start-2 sm:col-start-4 sm:row-start-1">
                   <NumberInput
                     value={Number(c.factor.replace(",", ".")) || 0}
                     onChange={(n) =>
@@ -71,7 +79,7 @@ export function ConversionsEditor({
                     aria-label="Faktor"
                   />
                 </div>
-                <div className="min-w-0 flex-1">
+                <div className="col-span-2 col-start-3 row-start-2 min-w-0 sm:col-span-1 sm:col-start-5 sm:row-start-1">
                   <SelectSearch
                     value={c.to}
                     onChange={(p) => update(c.key, { to: resolveUnitPick(p) })}
@@ -83,6 +91,7 @@ export function ConversionsEditor({
                   type="button"
                   variant="ghost"
                   size="icon"
+                  className="col-start-4 row-start-1 sm:col-start-6"
                   onClick={() => remove(c.key)}
                   aria-label="Umrechnung entfernen"
                 >

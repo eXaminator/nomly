@@ -457,6 +457,16 @@ export function RecipeForm({ initial, recipeId, tagSuggestions }: Props) {
     }
   }
 
+  /** Leave without saving: back to where the user came from (the recipe, or
+   *  the copy source), else to the recipe — or the list for a new one. */
+  function onCancel() {
+    if (window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(recipeId ? `/rezepte/${recipeId}` : "/rezepte");
+  }
+
   async function onDelete() {
     if (!recipeId) return;
     if (!window.confirm("Rezept löschen? Diese Aktion kann nicht rückgängig gemacht werden.")) {
@@ -693,25 +703,30 @@ export function RecipeForm({ initial, recipeId, tagSuggestions }: Props) {
         onConfirm={onConfirmNewIngredients}
       />
 
-      {/* Action bar. Sticky so saving never needs a scroll to the end of a
-          long recipe — on phones it rides just above the bottom nav (h-16 +
-          safe area), on desktop at the viewport's bottom edge. */}
-      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex items-center gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-[var(--color-bg)]/80 md:bottom-0 md:-mx-6 md:justify-end md:px-6">
+      {/* Action bar, laid out like a dialog footer (DialogFooter): on phones
+          the buttons stack full width — Speichern on top, then Abbrechen,
+          then Löschen — and the bar sits below the form instead of
+          overlaying it (a pinned bar plus the bottom nav and an open keyboard
+          left hardly any room to edit). On desktop one row, sticky at the
+          viewport's bottom edge so saving never needs a scroll to the end of
+          a long recipe. */}
+      <div className="z-20 -mx-4 flex flex-col-reverse gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]/95 px-4 py-4 backdrop-blur supports-[backdrop-filter]:bg-[var(--color-bg)]/80 md:sticky md:bottom-0 md:-mx-6 md:flex-row md:justify-end md:px-6 md:py-3">
         {recipeId ? (
           <Button
             type="button"
             variant="ghost"
             onClick={onDelete}
             disabled={saving}
-            aria-label="Rezept löschen"
-            title="Rezept löschen"
-            className="shrink-0 text-[var(--color-danger)] max-md:w-11 max-md:px-0"
+            className="text-[var(--color-danger)] hover:bg-[color-mix(in_srgb,var(--color-danger),transparent_88%)] md:mr-auto"
           >
             <Trash2 className="size-4" />
-            <span className="hidden md:inline">Rezept löschen</span>
+            Rezept löschen
           </Button>
         ) : null}
-        <Button type="submit" disabled={saving} className="flex-1 md:flex-none">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
+          Abbrechen
+        </Button>
+        <Button type="submit" disabled={saving}>
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           {recipeId ? "Änderungen speichern" : "Rezept anlegen"}
         </Button>

@@ -138,6 +138,7 @@ export function AdvancedArticleFields({
         <ConversionsEditor
           value={value.conversions}
           onChange={(conversions) => onChange({ ...value, conversions })}
+          defaultFrom={value.defaultUnit}
         />
         <AliasesEditor
           value={value.aliases}

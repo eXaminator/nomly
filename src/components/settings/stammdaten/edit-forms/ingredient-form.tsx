@@ -379,7 +379,11 @@ export function IngredientForm({
       </TabsList>
       <TabsContent value="stammdaten">{stammdatenContent}</TabsContent>
       <TabsContent value="umrechnungen">
-        <ConversionsEditor value={conversions} onChange={setConversions} />
+        <ConversionsEditor
+          value={conversions}
+          onChange={setConversions}
+          defaultFrom={canonicalDefault}
+        />
       </TabsContent>
       <TabsContent value="aliase">
         <AliasesEditor

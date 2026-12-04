@@ -191,96 +191,11 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex flex-1 flex-col gap-2">
-              <Label htmlFor="add-name">Name</Label>
-              <Popover.Root
-                open={suggestOpen && query.trim().length > 0}
-                onOpenChange={setSuggestOpen}
-              >
-                <Popover.Anchor asChild>
-                  <Input
-                    id="add-name"
-                    autoFocus
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setSuggestOpen(true);
-                    }}
-                    onFocus={() => setSuggestOpen(true)}
-                    placeholder="z. B. Toilettenpapier"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (hits.length === 0) {
-                          openCreateDialog();
-                        } else {
-                          void pickExisting(hits[0]);
-                        }
-                      }
-                    }}
-                  />
-                </Popover.Anchor>
-                <Popover.Portal>
-                  <Popover.Content
-                    align="start"
-                    sideOffset={4}
-                    // Keep focus (and the keyboard) in the input so typing
-                    // continues while the suggestions float above the form.
-                    onOpenAutoFocus={(e) => e.preventDefault()}
-                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[12rem] overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg"
-                  >
-                    {hits.length > 0 ? (
-                      <ul
-                        ref={suggestListCallbackRef}
-                        className="flex max-h-60 flex-col divide-y divide-[var(--color-border)] overflow-y-auto overscroll-contain"
-                      >
-                        {hits.map((h) => (
-                          <li key={`${h.kind}:${h.id}`}>
-                            <button
-                              type="button"
-                              // onMouseDown (fires before the input's blur) +
-                              // preventDefault keeps focus in the input so the
-                              // tap registers without closing the popover first.
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                void pickExisting(h);
-                              }}
-                              disabled={busy}
-                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--color-muted)] focus-visible:outline-none focus-visible:bg-[var(--color-muted)]"
-                            >
-                              <span className="flex flex-col">
-                                <span className="font-medium">{h.name}</span>
-                                {h.matchedAlias ? (
-                                  <span className="text-xs text-[var(--color-muted-fg)]">
-                                    Alias: {h.matchedAlias}
-                                  </span>
-                                ) : null}
-                              </span>
-                              <span className="text-xs uppercase tracking-wider text-[var(--color-muted-fg)]">
-                                Artikel
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          openCreateDialog();
-                        }}
-                        className="block w-full px-3 py-2 text-left text-sm text-[var(--color-muted-fg)] hover:bg-[var(--color-muted)]"
-                      >
-                        Kein Treffer — „{query.trim()}“ als neuen Artikel anlegen.
-                      </button>
-                    )}
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
-            </div>
-            <div className="flex flex-col gap-2 sm:w-20">
+          {/* Menge + Einheit first, then the name: picking a suggestion adds
+              the article right away, so the amount has to be set before. The
+              unit takes the remaining width so long names stay legible. */}
+          <div className="flex items-end gap-3">
+            <div className="flex w-20 shrink-0 flex-col gap-2">
               <Label htmlFor="add-quantity">Menge</Label>
               <Input
                 id="add-quantity"
@@ -291,7 +206,7 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
                 placeholder="1"
               />
             </div>
-            <div className="flex flex-col gap-2 sm:w-28">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
               <Label>Einheit</Label>
               <UnitSelect
                 value={displayedUnit}
@@ -301,6 +216,94 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
                 }}
               />
             </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="add-name">Name</Label>
+            <Popover.Root
+              open={suggestOpen && query.trim().length > 0}
+              onOpenChange={setSuggestOpen}
+            >
+              <Popover.Anchor asChild>
+                <Input
+                  id="add-name"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setSuggestOpen(true);
+                  }}
+                  onFocus={() => setSuggestOpen(true)}
+                  placeholder="z. B. Toilettenpapier"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (hits.length === 0) {
+                        openCreateDialog();
+                      } else {
+                        void pickExisting(hits[0]);
+                      }
+                    }
+                  }}
+                />
+              </Popover.Anchor>
+              <Popover.Portal>
+                <Popover.Content
+                  align="start"
+                  sideOffset={4}
+                  // Keep focus (and the keyboard) in the input so typing
+                  // continues while the suggestions float above the form.
+                  onOpenAutoFocus={(e) => e.preventDefault()}
+                  className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[12rem] overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-lg"
+                >
+                  {hits.length > 0 ? (
+                    <ul
+                      ref={suggestListCallbackRef}
+                      className="flex max-h-60 flex-col divide-y divide-[var(--color-border)] overflow-y-auto overscroll-contain"
+                    >
+                      {hits.map((h) => (
+                        <li key={`${h.kind}:${h.id}`}>
+                          <button
+                            type="button"
+                            // onMouseDown (fires before the input's blur) +
+                            // preventDefault keeps focus in the input so the
+                            // tap registers without closing the popover first.
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              void pickExisting(h);
+                            }}
+                            disabled={busy}
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--color-muted)] focus-visible:outline-none focus-visible:bg-[var(--color-muted)]"
+                          >
+                            <span className="flex flex-col">
+                              <span className="font-medium">{h.name}</span>
+                              {h.matchedAlias ? (
+                                <span className="text-xs text-[var(--color-muted-fg)]">
+                                  Alias: {h.matchedAlias}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="text-xs uppercase tracking-wider text-[var(--color-muted-fg)]">
+                              Artikel
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        openCreateDialog();
+                      }}
+                      className="block w-full px-3 py-2 text-left text-sm text-[var(--color-muted-fg)] hover:bg-[var(--color-muted)]"
+                    >
+                      Kein Treffer — „{query.trim()}“ als neuen Artikel anlegen.
+                    </button>
+                  )}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="add-note">Kommentar (optional)</Label>
