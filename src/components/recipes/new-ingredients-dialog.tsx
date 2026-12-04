@@ -131,7 +131,7 @@ export function NewIngredientsDialog({
             anpassen.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="max-h-[60vh] overflow-y-auto">
+        <DialogBody className="sm:max-h-[60vh]">
           <ul className="flex flex-col gap-4">
             {rows.map((row, idx) => (
               <li

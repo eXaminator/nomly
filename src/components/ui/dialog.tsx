@@ -36,15 +36,18 @@ export function DialogContent({
       <DialogPrimitive.Content
         // Fullscreen on small screens, centered card from sm and up. The
         // layout is a vertical flex column: DialogHeader + DialogBody +
-        // DialogFooter. The body holds its own overflow so the footer
-        // never sticky-overlays the body content. Callers override the
+        // DialogFooter. On phones the whole dialog scrolls and the footer
+        // sits *below* the content (pushed to the bottom edge only when the
+        // content is short) — a pinned footer plus an open keyboard left
+        // hardly any room for the form. From sm up the body holds its own
+        // overflow and the footer stays pinned. Callers override the
         // desktop width with `sm:max-w-...`.
         className={cn(
           // `h-dvh` (dynamic viewport height) so a fullscreen mobile dialog
           // shrinks when the keyboard opens, keeping the footer buttons in
           // reach instead of stranded below the keyboard.
-          "fixed inset-0 z-50 flex h-dvh w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-[var(--color-card)] shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
-          "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:w-full sm:max-w-lg sm:max-h-[85dvh] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[var(--radius)] sm:border sm:border-[var(--color-border)]",
+          "fixed inset-0 z-50 flex h-dvh w-screen max-w-none flex-col overflow-y-auto overscroll-contain rounded-none border-0 bg-[var(--color-card)] shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
+          "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:w-full sm:max-w-lg sm:max-h-[85dvh] sm:overflow-hidden sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[var(--radius)] sm:border sm:border-[var(--color-border)]",
           className,
         )}
         {...props}
@@ -71,15 +74,17 @@ export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLD
 }
 
 /**
- * The scrollable middle slot of a dialog. Lives between DialogHeader and
- * DialogFooter and consumes the remaining vertical space — `min-h-0` is
- * the magic that lets `flex-1 overflow-y-auto` actually scroll inside a
- * flex column instead of stretching to fit its content.
+ * The middle slot of a dialog, between DialogHeader and DialogFooter.
+ * Phones: grows with its content (never shrinks) so the whole fullscreen
+ * dialog scrolls and the footer follows the content. From sm up it is the
+ * scroll area and consumes the remaining vertical space — `min-h-0` is the
+ * magic that lets `flex-1 overflow-y-auto` actually scroll inside a flex
+ * column instead of stretching to fit its content.
  */
 export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("min-h-0 flex-1 overflow-y-auto px-6 py-4", className)}
+      className={cn("flex-[1_0_auto] px-6 py-4 sm:min-h-0 sm:flex-1 sm:overflow-y-auto", className)}
       {...props}
     />
   );

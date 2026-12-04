@@ -918,7 +918,7 @@ export function BulkReparseDialog({
               Änderungen an nicht gewählten Zeilen bleiben unangetastet.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody className="flex-1 overflow-y-auto">
+          <DialogBody>
             <div className="mb-3 flex items-center gap-1 border-b border-[var(--color-border)]">
               <button
                 type="button"

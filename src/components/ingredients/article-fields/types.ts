@@ -51,8 +51,10 @@ function freshKey(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
 }
 
-export function newConversionDraft(): ConversionDraft {
-  return { key: freshKey("new"), from: null, to: null, factor: "1", isContainer: false };
+/** A blank conversion row. `from` is pre-filled with the ingredient's default
+ *  unit when one is set — the usual edge reads "1 ⟨Standard-Einheit⟩ = …". */
+export function newConversionDraft(from: UnitPick = null): ConversionDraft {
+  return { key: freshKey("new"), from, to: null, factor: "1", isContainer: false };
 }
 
 export function newAliasDraft(): AliasDraft {

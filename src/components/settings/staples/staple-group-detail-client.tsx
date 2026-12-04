@@ -460,7 +460,7 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
         </Button>
       </section>
 
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
+      <div className="-mx-4 flex md:sticky md:bottom-0 items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)]/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
         {isDirty ? (
           <span className="mr-auto text-sm text-[var(--color-muted-fg)]">
             Ungespeicherte Änderungen

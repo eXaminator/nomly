@@ -417,7 +417,7 @@ function EditItemDialogBody({
                     disabled={removed}
                     className="w-24"
                   />
-                  <span className="w-10 text-xs text-[var(--color-muted-fg)]">
+                  <span className="min-w-10 text-xs text-[var(--color-muted-fg)]">
                     {m.unitName ?? ""}
                   </span>
                   <Button
@@ -437,7 +437,7 @@ function EditItemDialogBody({
                 key={`new-${p.tempId}`}
                 className="flex flex-wrap items-center gap-2"
               >
-                <span className="min-w-0 flex-1 text-sm">
+                <span className="min-w-0 basis-full text-sm sm:flex-1 sm:basis-auto">
                   <span className="font-medium">Manuell</span>
                   <span className="ml-1 text-xs text-[var(--color-muted-fg)]">
                     (neu)
@@ -456,7 +456,7 @@ function EditItemDialogBody({
                 <UnitSelect
                   value={p.unit}
                   onChange={(u) => updatePending(p.tempId, { unit: u })}
-                  className="w-24"
+                  className="min-w-0 flex-1 sm:w-36 sm:flex-none"
                 />
                 <Button
                   variant="ghost"
@@ -495,7 +495,7 @@ function EditItemDialogBody({
             <UnitSelect
               value={stockUnit}
               onChange={setStockUnit}
-              className="w-28"
+              className="min-w-0 flex-1 sm:w-44 sm:flex-none"
             />
           </div>
           <p className="text-xs text-[var(--color-muted-fg)]">
