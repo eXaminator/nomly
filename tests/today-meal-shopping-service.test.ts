@@ -251,6 +251,52 @@ describe("getTodayMealShoppingStatus", () => {
     expect(status.meals).toHaveLength(0);
   });
 
+  it("follows a meal moved onto or off today", async () => {
+    const { moveMealToDay, reorderDown } = await import("@/lib/meal-plans/service");
+    const { getTodayMealShoppingStatus } = await import(
+      "@/lib/shopping/today-meal-shopping"
+    );
+    const { addDays } = await import("@/lib/meal-plans/dates");
+    const { recipeId, recipeIngredientIds } = await makeRecipe("Verschoben", [
+      { ingredientId: ctx.tomateId, quantity: 2, unitId: ctx.stueckId },
+    ]);
+    const mealPlanId = await planAndShop(recipeId, recipeIngredientIds, ctx.yesterday);
+
+    // Drag-and-drop onto today → reported.
+    moveMealToDay(mealPlanId, ctx.today);
+    let status = getTodayMealShoppingStatus();
+    expect(status.meals.map((m) => m.mealPlanId)).toEqual([mealPlanId]);
+
+    // ↓ past the end of today → tomorrow, no longer reported.
+    reorderDown(mealPlanId);
+    status = getTodayMealShoppingStatus();
+    expect(status.needsShopping).toBe(false);
+
+    // The list's own source view shows the new day too.
+    const { listShoppingItems } = await import("@/lib/shopping/items");
+    const [item] = listShoppingItems();
+    expect(item.sources[0].mealDate).toBe(addDays(ctx.today, 1));
+  });
+
+  it("uses the meal's live date even if a source's snapshot went stale", async () => {
+    // Rows written before moves kept the snapshot in sync.
+    const { db } = await import("@/db");
+    const { mealPlan } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { recipeId, recipeIngredientIds } = await makeRecipe("Alt", [
+      { ingredientId: ctx.tomateId, quantity: 2, unitId: ctx.stueckId },
+    ]);
+    const mealPlanId = await planAndShop(recipeId, recipeIngredientIds, ctx.yesterday);
+    db.update(mealPlan).set({ date: ctx.today }).where(eq(mealPlan.id, mealPlanId)).run();
+
+    const { getTodayMealShoppingStatus } = await import(
+      "@/lib/shopping/today-meal-shopping"
+    );
+    expect(getTodayMealShoppingStatus().meals.map((m) => m.mealPlanId)).toEqual([
+      mealPlanId,
+    ]);
+  });
+
   it("excludes leftover meals planned today", async () => {
     const { recipeId, recipeIngredientIds } = await makeRecipe("Reste", [
       { ingredientId: ctx.tomateId, quantity: 2, unitId: ctx.stueckId },
