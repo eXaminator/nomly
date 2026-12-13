@@ -58,6 +58,30 @@ function prevSortOrderOnDate(tx: Tx, date: string): number {
   return min == null ? 0 : min - 1;
 }
 
+/**
+ * Moves a meal to another day and carries its shopping-list contributions
+ * along: each source row snapshots the meal's date (so a detached source keeps
+ * its day after the meal is deleted), and consumers such as the Home Assistant
+ * "today's meal" status filter on it. Bumps the affected items' version so open
+ * lists pick up the new day.
+ */
+function moveMealDate(tx: Tx, id: number, date: string, sortOrder: number): void {
+  tx.update(mealPlan).set({ date, sortOrder }).where(eq(mealPlan.id, id)).run();
+  const sources = tx
+    .update(shoppingItemSource)
+    .set({ mealDate: date })
+    .where(eq(shoppingItemSource.mealPlanId, id))
+    .returning({ itemId: shoppingItemSource.itemId })
+    .all();
+  const itemIds = Array.from(new Set(sources.map((s) => s.itemId)));
+  if (itemIds.length > 0) {
+    tx.update(shoppingItem)
+      .set({ version: sql`${shoppingItem.version} + 1`, updatedAt: sql`unixepoch()` })
+      .where(inArray(shoppingItem.id, itemIds))
+      .run();
+  }
+}
+
 export function createMeal(input: MealPlanCreateInput): number {
   assertIsoDate(input.date);
   return db.transaction((tx) => {
@@ -238,10 +262,7 @@ export function reorderUp(id: number): void {
     }
     const prevDate = shiftDate(m.date, -1);
     const newSort = nextSortOrderOnDate(tx, prevDate);
-    tx.update(mealPlan)
-      .set({ date: prevDate, sortOrder: newSort })
-      .where(eq(mealPlan.id, m.id))
-      .run();
+    moveMealDate(tx, m.id, prevDate, newSort);
   });
 }
 
@@ -277,10 +298,7 @@ export function reorderDown(id: number): void {
     }
     const nextDate = shiftDate(m.date, 1);
     const newSort = prevSortOrderOnDate(tx, nextDate);
-    tx.update(mealPlan)
-      .set({ date: nextDate, sortOrder: newSort })
-      .where(eq(mealPlan.id, m.id))
-      .run();
+    moveMealDate(tx, m.id, nextDate, newSort);
   });
 }
 
@@ -296,10 +314,7 @@ export function moveMealToDay(id: number, targetDate: string): void {
     if (!m) return;
     if (m.date === targetDate) return;
     const newSort = nextSortOrderOnDate(tx, targetDate);
-    tx.update(mealPlan)
-      .set({ date: targetDate, sortOrder: newSort })
-      .where(eq(mealPlan.id, m.id))
-      .run();
+    moveMealDate(tx, m.id, targetDate, newSort);
   });
 }
 

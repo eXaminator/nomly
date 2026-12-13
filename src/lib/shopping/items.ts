@@ -264,7 +264,9 @@ export function listShoppingItems(
         sourceId: shoppingItemSource.id,
         itemId: shoppingItemSource.itemId,
         mealPlanId: shoppingItemSource.mealPlanId,
-        mealDate: shoppingItemSource.mealDate,
+        // Live date while the meal exists (it may have been moved since the
+        // contribution was added); the snapshot once it's detached.
+        mealDate: sql<string | null>`coalesce(${mealPlan.date}, ${shoppingItemSource.mealDate})`,
         recipeId: shoppingItemSource.recipeId,
         recipeTitle: shoppingItemSource.recipeTitle,
         recipeIngredientId: shoppingItemSource.recipeIngredientId,
@@ -283,7 +285,10 @@ export function listShoppingItems(
       .leftJoin(recipe, eq(recipe.id, shoppingItemSource.recipeId))
       .leftJoin(mealPlan, eq(mealPlan.id, shoppingItemSource.mealPlanId))
       .where(inArray(shoppingItemSource.itemId, itemIds))
-      .orderBy(asc(shoppingItemSource.mealDate), asc(shoppingItemSource.recipeTitle))
+      .orderBy(
+        asc(sql`coalesce(${mealPlan.date}, ${shoppingItemSource.mealDate})`),
+        asc(shoppingItemSource.recipeTitle),
+      )
       .all();
     for (const s of sources) {
       const arr = sourcesByItem.get(s.itemId) ?? [];
