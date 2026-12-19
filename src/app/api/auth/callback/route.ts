@@ -74,7 +74,12 @@ export async function GET(request: Request) {
 
   // Mirror the OIDC identity into the local user table (creating + seeding
   // favorites on first login, refreshing name + last_login afterwards).
-  upsertUserFromSession({ sub: data.sub, name: data.name, lastLoginAt: now });
+  upsertUserFromSession({
+    sub: data.sub,
+    name: data.name,
+    email: data.email,
+    lastLoginAt: now,
+  });
 
   const nextPath =
     stateData.next.startsWith("/") && !stateData.next.startsWith("//")

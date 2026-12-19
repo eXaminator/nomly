@@ -6,28 +6,37 @@ import { tagForUserName } from "./favorite-seed";
 
 export type UserRow = typeof user.$inferSelect;
 
-export type UpsertInput = { sub: string; name: string; lastLoginAt: number };
+export type UpsertInput = {
+  sub: string;
+  name: string;
+  /** Email from the OIDC claims; absent → an existing user's stored email is kept. */
+  email?: string;
+  lastLoginAt: number;
+};
 
 /**
  * Insert-or-update a user by their OIDC `sub`. An existing user has their
- * `name` + `last_login_at` refreshed; a brand-new user is created and seeded
+ * `name`, `email` (when given) + `last_login_at` refreshed; a brand-new user is created and seeded
  * from tags once (see {@link seedFavoritesFromTags}). The caller supplies the
  * timestamp so the logic stays deterministic for tests.
  */
 export function upsertUserFromSession(input: UpsertInput): UserRow {
   const existing = db.select().from(user).where(eq(user.sub, input.sub)).get();
   if (existing) {
-    db.update(user)
-      .set({ name: input.name, lastLoginAt: input.lastLoginAt })
-      .where(eq(user.id, existing.id))
-      .run();
-    return { ...existing, name: input.name, lastLoginAt: input.lastLoginAt };
+    const changes = {
+      name: input.name,
+      email: input.email ?? existing.email,
+      lastLoginAt: input.lastLoginAt,
+    };
+    db.update(user).set(changes).where(eq(user.id, existing.id)).run();
+    return { ...existing, ...changes };
   }
   const inserted = db
     .insert(user)
     .values({
       sub: input.sub,
       name: input.name,
+      email: input.email ?? null,
       lastLoginAt: input.lastLoginAt,
       // Stamp regardless of whether a mapping matches, so a non-matching user
       // isn't re-checked and a matched one isn't re-seeded.

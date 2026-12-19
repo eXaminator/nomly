@@ -1,0 +1,172 @@
+# Plan: better-auth-Migration + MCP-Server
+
+Stand: 2026-12-19 · better-auth 1.7.31, `@better-auth/mcp` 1.7.31, `@modelcontextprotocol/server` 2.6.0 (MCP-Spec 2026-07-28)
+
+## Ziel
+
+1. Die Authentifizierung läuft über **better-auth**. Login-Quelle bleibt **Authentik** (OIDC, über das `genericOAuth`-Plugin).
+2. Nomly bekommt einen **MCP-Server** unter `/api/mcp`. better-auth ist dafür der OAuth-2.1-Authorization-Server (`@better-auth/mcp`, das auf `@better-auth/oauth-provider` aufbaut, plus `jwt()` und `cimd()`).
+3. Der MCP-Server kann **alles, was API und UI können**. Ein Test stellt sicher, dass das so bleibt.
+
+## Ist-Zustand (better-auth ist noch nicht eingeführt)
+
+| Baustein | Heute |
+|---|---|
+| Login | eigene Routen `api/auth/{login,callback,logout}` mit `openid-client` gegen Authentik (PKCE, `offline_access`) |
+| Session | `iron-session`-Cookie `__nomly_session` (versiegelt, ohne DB-Eintrag). Läuft nach 30 Tagen Inaktivität ab. Erneuerung über den Refresh-Token in `session-renewal.ts` |
+| Auth-Prüfung | ausschließlich `src/proxy.ts`. Er prüft der Reihe nach (1) Session-Cookie, (2) Bearer-`api_token` (`full`/`embed`), (3) Embed-Token-Tausch `?k=`, (4) Embed-Cookie. Die Routen selbst prüfen nicht |
+| WebSocket | `server.mts` prüft beim Upgrade Bearer oder iron-session |
+| Benutzer | Tabelle `user` (Integer-ID, `sub`, `name`), angelegt über `upsertUserFromSession` / `getCurrentUser()` (liest `cookies()`) |
+| E2E | `global-setup.ts` erzeugt ein iron-session-Cookie selbst |
+| API | 99 `route.ts` unter `api/v1` mit etwa 185 Kombinationen aus Methode und Pfad. Die Routen sind dünn, die Logik steckt in `src/lib/**`. Viele mutierende Routen rufen `publishShoppingChanged()` und die Offline-Mutations-Deduplizierung auf |
+
+Es gibt Lücken zwischen UI und API: Einige Daten liest das UI nur per RSC direkt aus `src/lib`. Bekannt ist bisher:
+**iCal-Termine im Planer** (`lib/ical/events`, `plan/page.tsx`). Dafür gibt es keinen API-Endpunkt. Phase 2 sucht die restlichen Lücken systematisch.
+
+## Architekturentscheidungen
+
+### A1 — Eine einzige `user`-Tabelle, die better-auth gehört
+Die bisherige Tabelle `user` (`id`, `sub`, `name`, `lastLoginAt`, `favoritesSeededAt`) würde neben better-auth fast nur Duplikate enthalten: `sub` steckt in `account.accountId`, `name` im better-auth-User. Auf sie verweisen nur zwei Fremdschlüssel (`recipe_favorite.user_id` mit cascade, `ingredient_purchase.user_id` mit set null). Deshalb übernimmt better-auth die Tabelle selbst, statt eine zweite daneben zu stellen.
+
+Ziel ist das Standard-Schema von better-auth, ohne Sonderfelder, Platzhalter oder Hooks, die Altlasten ausgleichen. Die Migration bringt die Bestandsdaten in genau dieses Schema.
+
+- better-auth arbeitet auf `user` und legt `session`, `account` und `verification` an, dazu `jwks` und die OAuth-Provider-Tabellen (`oauth_client`, `oauth_access_token`, `oauth_refresh_token`, `oauth_consent`, …).
+- `user` hat danach genau die Standardfelder: `id` (Text), `name`, `email` (unique, not null), `emailVerified`, `image`, `createdAt`, `updatedAt`. Es gibt keine `additionalFields`.
+- **Entfällt ersatzlos:**
+  - `sub`: Der Wert steht künftig in `account.accountId`.
+  - `lastLoginAt`: Die Anzeige „Zuletzt angemeldet“ in den Einstellungen entfällt.
+  - `favoritesSeededAt` samt `favorite-seed.ts` und `seedFavoritesFromTags`: Das war eine einmalige Übernahme der Familywall-Favoriten. Sie hing fest an den Namen „Steven“ und „Janine“, und beide sind längst übernommen.
+  - `upsertUserFromSession` und `ensureUserFromSession`.
+- **IDs:** Die Spalte `id` wird zu Text, wie es better-auth erwartet. Kein `generateId: "serial"`, kein Integer-Sonderweg. Bestehende Werte werden als Text übernommen, neue Nutzer bekommen IDs von better-auth. `recipe_favorite.user_id` und `ingredient_purchase.user_id` werden ebenfalls Text. In SQLite heißt das: die drei Tabellen neu aufbauen und die Daten kopieren.
+- **Bestehende Nutzer werden vollständig überführt:** Die Migration legt pro Nutzer die `account`-Zeile an (`providerId = "authentik"`, `accountId = sub`, `userId = id`). Das ist genau der Datensatz, den better-auth selbst angelegt hätte, und der erste Login findet so den bestehenden Nutzer. Die dafür nötige echte E-Mail-Adresse kommt aus Vorstufe 1a (siehe Phase 1). Die Migration bricht mit einer klaren Meldung ab, wenn einem Nutzer die E-Mail fehlt. Sie rät nichts und erzeugt keine Platzhalter.
+- Im MCP-Token ist `sub` direkt die User-ID, es gibt keine Zuordnungsschicht. `getCurrentUser()` liefert den better-auth-User bzw. den MCP-Principal.
+
+### A2 — Authentik über `genericOAuth`, keine lokalen Passwörter
+- Konfiguration: `genericOAuth({ config: [{ providerId: "authentik", discoveryUrl: OIDC_ISSUER + "/.well-known/openid-configuration", clientId, clientSecret, scopes: ["openid","profile","email","offline_access"], overrideUserInfo: true }] })`. `emailAndPassword` bleibt aus.
+- `/login` ist eine kleine Seite, die sofort `signIn` mit Authentik auslöst. Sie leitet weiter zu `next` oder zum laufenden OAuth-Authorize-Request des MCP-Flows.
+- In Authentik muss eine **neue Redirect-URI** eingetragen werden (`${BASE_URL}/api/auth/oauth2/callback/authentik`; der genaue Pfad wird in Phase 0 geprüft).
+- Logout: better-auth `signOut`, danach wie bisher zu `OIDC_END_SESSION_URL`.
+
+### A3 — Session-Lebensdauer wie bisher
+- `session.expiresIn = 30 Tage`, `updateAge = 1 Tag`. Das ergibt ein gleitendes 30-Tage-Fenster, also dieselbe Inaktivitäts-Semantik wie heute. `cookieCache` (5 Minuten) entlastet den Proxy.
+- `session-renewal.ts` mit In-Flight-Map und Retry-Sperre entfällt.
+- **Offen (siehe Fragen):** Heute prüft jede Erneuerung bei Authentik, ob der Nutzer noch gültig ist. Ein dort deaktivierter Account verliert so den Zugang. better-auth macht das nicht von selbst. Option: Bei jeder `updateAge`-Verlängerung wird der Authentik-Refresh-Token einmal eingelöst. Antwortet Authentik mit `invalid_grant`, wird die Session widerrufen.
+
+### A4 — Bestehende API-Tokens bleiben
+Die Tabelle `api_token` (Home Assistant, Import-CLI, Embed-Iframe mit `?k=`) bleibt unverändert. Eine Umstellung auf das `apiKey`-Plugin von better-auth wäre ein eigener, späterer Schritt, weil das Embed-Verhalten daran hängt. Der Proxy prüft künftig in dieser Reihenfolge:
+1. better-auth-Session (`auth.api.getSession({ headers })`, der Proxy läuft in Next 16 auf Node)
+2. Bearer `api_token`
+3. Embed-Tausch
+4. Embed-Cookie
+5. 401 oder Redirect auf `/login?next=…`
+
+Neu ohne Auth-Gate im Proxy: `/api/auth/*` (better-auth-Handler), `/api/mcp` (schützt sich selbst mit `requireMcpAuth`), `/.well-known/oauth-*` und `/login`. Der Service Worker cacht keinen dieser Pfade.
+
+### A5 — MCP-Endpunkt
+- `src/app/api/mcp/route.ts`: `createMcpHandler(() => buildNomlyMcpServer(), { legacy: "reject" })`, eingehängt hinter `requireMcpAuth(auth, …, { resource: BASE_URL + "/api/mcp" })`. Exportiert wird nur `POST`. Der Server ist zustandslos und braucht keinen Session-Store.
+- Plugins: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource, scopes })`, `cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" })` und zuletzt `nextCookies()`. `disabledPaths: ["/token"]` wie in der Doku.
+- Well-known-Routen: `app/.well-known/oauth-authorization-server/api/auth/route.ts` und `app/.well-known/oauth-protected-resource/api/mcp/route.ts`.
+- `/consent`: zeigt den Client-Namen und die angefragten Scopes und bietet „Erlauben“ und „Ablehnen“ an (`authClient.oauth2.consent`).
+- Clients: CIMD ist der Standardweg. Dynamic Client Registration (DCR) wird nur eingeschaltet, wenn ein Ziel-Client CIMD noch nicht kann (wird in Phase 0 geprüft).
+
+### A6 — Scopes
+| Scope | Erlaubt |
+|---|---|
+| `nomly:read` | alle lesenden Tools |
+| `nomly:write` | Anlegen und Ändern von Rezepten, Plan, Einkauf, Standards, Stammdaten, Kalender-Feeds |
+| `nomly:admin` | Benutzer löschen, API-Tokens anlegen und widerrufen, Bulk-, Merge- und Reparse-Operationen auf Stammdaten |
+
+Jedes Tool deklariert seinen Scope. Fehlt der Scope, antwortet der Server mit `createInsufficientScopeError` (Step-up). Dazu kommen die MCP-Tool-Annotations `readOnlyHint`, `destructiveHint` und `idempotentHint`.
+
+### A7 — Ein Pfad zur Fachlogik: Tools rufen die Route-Handler im selben Prozess auf
+Ein MCP-Tool ist ein dünner Adapter: `callRoute(GET|POST…, { params, query, body })`. Der Helper baut ein `Request`, ruft die exportierte Handler-Funktion der bestehenden `route.ts` direkt auf und übersetzt die Antwort (JSON, Status, Fehlertext) in ein MCP-Tool-Ergebnis (`structuredContent` bzw. `isError`).
+
+- **Warum nicht direkt die Services aufrufen?** Validierung, `publishShoppingChanged()` (Echtzeit-Updates anderer Geräte), Mutations-Deduplizierung und Fehlercodes liegen heute in den Routen. Jede Duplizierung würde mit der Zeit auseinanderlaufen. Ein In-Process-Aufruf garantiert dasselbe Verhalten wie im UI, ohne HTTP-Umweg und ohne zweiten Auth-Durchlauf.
+- **Eingabeschemas:** Die zod-Schemas, die heute inline in den Routen stehen, werden exportiert und im Tool wiederverwendet (SDK v2 nimmt zod bzw. Standard Schema). Routen ohne Schema bekommen eines. So sind Tool-Schema und Validierung identisch.
+- **Wer handelt:** `getCurrentUser()` liest heute `cookies()`. Neu ist `src/lib/auth/principal.ts` mit einem `AsyncLocalStorage<Principal>`. Der MCP-Handler setzt `{ kind: "user", userId: claims.sub, scopes, via: "mcp" }` aus den Token-Claims. `getCurrentUser()` liest zuerst den ALS-Principal und fällt sonst auf `auth.api.getSession({ headers: await headers() })` zurück. Dadurch funktionieren Favoriten, Einkaufsreihenfolge usw. per MCP pro Person.
+
+### A8 — Tool-Zuschnitt: nach Fachbereich gruppiert, keine 1:1-Abbildung der Endpunkte
+185 Einzel-Tools würden die Tool-Auswahl eines Modells deutlich verschlechtern. Deshalb gibt es etwa 50 Tools. Gleichartige Operationen werden über ein diskriminiertes `action`- bzw. `kind`-Feld zusammengefasst. Sprechende Beschreibungen erklären die Fachbegriffe (Standards, Mengenwörter, Due-Soon, Lagerbestand).
+
+| Bereich | Tools (Entwurf) | Endpunkte |
+|---|---|---|
+| Rezepte | `recipes_search`, `recipe_get`, `recipe_create`, `recipe_update`, `recipe_delete`, `recipe_flags` (favorite / needs-update), `recipe_import_url`, `recipe_import_failures` (list/get/delete/clear), `recipe_reparse` (scan/apply/mutes) | `recipes/**` |
+| Fotos | `photo_upload` (aus URL oder base64), `photo_get` (liefert MCP-Image-Content) | `photos/**` |
+| Plan | `meal_plan_list`, `meal_plan_add`, `meal_plan_update`, `meal_plan_delete` (optional mit Einkauf), `meal_plan_arrange` (move/reorder/reorder-day/duplicate-next), `meal_plan_insights` (shopping-impact, upcoming-ingredient-uses), `calendar_events` (neu, Lücke), `planner_settings` (get/update) | `meal-plans/**`, `settings/planner` |
+| Einkauf | `shopping_list_get`, `shopping_summary`, `shopping_autocomplete`, `shopping_item_add`, `shopping_item_update` (check/note/delete/replace), `shopping_item_amounts` (amount/manual/source/staple-source), `shopping_item_skip`, `shopping_item_stock`, `shopping_unavailable`, `shopping_store_availability`, `shopping_add_from` (meals/staples/due-soon, jeweils mit `preview: true`), `shopping_stock_check` (preview/apply), `shopping_today_meal_status`, `shopping_clear` | `shopping/**` |
+| Standards | `staple_groups` (list/get/create/update/delete), `staple_group_items` (add/update/remove) | `staple-groups/**` |
+| Stammdaten | `masterdata_list`, `masterdata_get`, `masterdata_create`, `masterdata_update`, `masterdata_delete`, `masterdata_impact`, `masterdata_merge`, `masterdata_bulk`, jeweils mit `kind ∈ {ingredient, category, unit, tag, supermarket, quantifier}` | `{ingredients,categories,units,tags,supermarkets,quantifiers}/{manage,impact,merge,bulk}` |
+| Zutaten-Werkzeuge | `ingredient_parse`, `ingredient_match`, `ingredient_check`, `ingredient_similar`, `ingredient_usage`, `ingredient_reparse`, `ingredient_alias_collisions`, `ingredient_merge_proposals`, `ingredient_conversions` (bulk set/delete) | `ingredients/*` |
+| Erinnerungen | `reminders_list` | `reminders` |
+| Kalender-Feeds | `ical_feeds` (list/get/create/update/delete/refresh) | `ical-feeds/**` |
+| Admin | `users` (list/delete), `api_tokens` (list/create/revoke) | `users/**`, `api-tokens/**` |
+
+Zusätzlich gibt es Resources für den Lesezugriff ohne Tool-Aufruf: `nomly://shopping-list`, `nomly://plan/{week}`, `nomly://recipe/{id}`. Bewusst nicht über MCP abgebildet sind `api/auth/*` und `api/health`.
+
+### A9 — Paritätstest
+Ein vitest-Test, `tests/mcp-coverage.test.ts`, durchsucht `src/app/api/v1/**/route.ts` nach exportierten Methoden. Jedes Paar aus Pfad und Methode muss entweder in der Tool-Registry vorkommen (jedes Tool deklariert `covers: ["POST /shopping/items", …]`) oder mit Begründung auf einer expliziten Ausnahmeliste stehen. Eine neue Route ohne Tool lässt den Test scheitern. So bleibt „der MCP kann alles“ dauerhaft wahr.
+
+## Phasen
+
+### Phase 0 — Spike und Verifikation (½–1 Tag)
+- better-auth 1.7 mit Drizzle-Adapter (`@better-auth/drizzle-adapter`), `npx auth generate` gegen das bestehende Schema; Tabellennamen-Mapping testen.
+- Genauen Callback-Pfad von `genericOAuth` und den Login-Aufruf (`signIn.social` vs. `signIn.oauth2`) prüfen. Kommt der Refresh-Token von Authentik an?
+- Wie verhält sich `requireMcpAuth` mit `authInfo` in `createMcpHandler.fetch`? Wie lesen Tools `authInfo`?
+- Ziel-Clients prüfen (Claude.ai Connector, Claude Code, ggf. ChatGPT): Unterstützen sie CIMD oder brauchen sie DCR? Welche Redirect-URIs nutzen sie?
+- Funktioniert der In-Process-Aufruf eines Route-Handlers aus `/api/mcp` heraus (`headers()`/`cookies()`-Kontext) in Next 16.4?
+
+### Phase 1a — Vorstufe: E-Mail-Adressen erfassen (eigener kleiner Deploy)
+Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in der DB. Damit die Umstellung sie sauber übernehmen kann, wird sie vorher erfasst:
+- Spalte `user.email` anlegen (Migration `0057_user_email`). Der Login-Callback schreibt `email` aus den Authentik-Claims. `ensureUserFromSession`, das bei jedem Seitenaufruf über die `AppShell` läuft, ergänzt eine fehlende oder veraltete Adresse aus dem Session-Cookie. Das Cookie enthält die E-Mail seit dem Login (Scope `email`), es ist also kein Neu-Login nötig.
+- Nach dem Deploy reicht es, wenn jeder Nutzer die App einmal benutzt. Danach mit einer Abfrage auf der Prod-DB prüfen, dass alle Nutzer eine E-Mail haben. Nutzer ohne E-Mail, also längst inaktive, vor Phase 1 bewusst löschen.
+
+### Phase 1 — Auth auf better-auth umstellen (ohne MCP)
+1. Abhängigkeiten: `better-auth`, `@better-auth/drizzle-adapter`. `iron-session` bleibt vorerst für den Embed-Cookie und den OIDC-State, später ggf. Umstieg auf better-auth-Signing.
+2. `src/lib/auth/server.ts` (`betterAuth({...})`), `src/lib/auth/client.ts` (`createAuthClient`).
+3. Drizzle-Schema und Migration (A1): `user` auf das Standard-Schema von better-auth umbauen (Text-ID, `emailVerified`, `image`, Zeitstempel; `sub`, `lastLoginAt` und `favoritesSeededAt` entfernen), `recipe_favorite` und `ingredient_purchase` auf Text-FKs umstellen, `session`/`account`/`verification` anlegen und für jeden bestehenden Nutzer eine `account`-Zeile aus `sub` erzeugen. Fehlt einem Nutzer die E-Mail, bricht die Migration ab. `favorite-seed.ts` und die Anzeige „Zuletzt angemeldet“ entfernen. Die Migration wird auf einer Kopie der Prod-DB getestet: gleiche Anzahl Favoriten und Käufe pro Nutzer vorher und nachher, kein neuer User nach dem ersten Login.
+4. `app/api/auth/[...all]/route.ts` (`toNextJsHandler`). Die alten Routen `login`/`callback`/`logout` entfallen. `/api/auth/login?next=` (verwendet von `request-guard.tsx` und `proxy.ts`) wird auf `/login?next=` umgestellt.
+5. `proxy.ts`: Pfad 1 auf `auth.api.getSession` umstellen und `renewSessionIfStale` entfernen.
+6. `server.mts`: Beim WebSocket-Upgrade `auth.api.getSession({ headers: req.headers })` statt iron-session.
+7. `getCurrentUser()` / `app-shell.tsx` / `user-menu.tsx` / Benutzerverwaltung auf den better-auth-User umstellen, `users/service.ts` ausdünnen (A1).
+8. Env: `BETTER_AUTH_SECRET` (darf `SESSION_SECRET` wiederverwenden), `BETTER_AUTH_URL = BASE_URL`. `assertEnv` und `.env.example` erweitern.
+9. Tests: Unit-Tests für Proxy-Pfade und Verknüpfungs-Hook. Das E2E-`global-setup` legt eine echte Session in `auth_session` an und signiert das Cookie mit demselben Secret. Es gibt also weiterhin keinen Test-Hook in der App.
+10. Optional (Frage 2): Revalidierung gegen Authentik bei `updateAge`.
+
+**Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI eintragen.
+
+### Phase 2 — Principal-Kontext und Lücken schließen
+1. `src/lib/auth/principal.ts` (ALS), `getCurrentUser()` liest den Principal.
+2. Lückenanalyse: alle `page.tsx`/RSC-Imports aus `src/lib` gegen die API abgleichen. Bekannte Lücke: iCal-Termine. Gefundene Lücken bekommen einen API-Endpunkt (z. B. `GET /api/v1/calendar-events?from&to`), damit API und MCP gleich mächtig sind.
+3. Inline-zod-Schemas aus den Routen exportieren (`…/schema.ts` neben `route.ts`).
+
+### Phase 3 — MCP-Grundgerüst
+1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (Client-Plugin für die Consent-Seite), `@modelcontextprotocol/server`.
+2. Plugins wie in A5. Migration für `jwks` und die OAuth-Tabellen.
+3. `/login`, `/consent` und die Well-known-Routen. Bypass-Liste im Proxy und Service Worker anpassen.
+4. `src/lib/mcp/`: `server.ts` (Registry), `call-route.ts`, `result.ts` (Response → Tool-Ergebnis, Fehler-Mapping), `scopes.ts`.
+5. Erste Tools zum Durchstich: `recipes_search`, `shopping_list_get`, `shopping_item_add`, `shopping_item_update`.
+6. Manuell Ende-zu-Ende testen: MCP Inspector, `claude mcp add --transport http nomly https://…/api/mcp`, Claude.ai Connector.
+
+### Phase 4 — Vollständiger Tool-Katalog
+- Alle Bereiche aus A8 umsetzen, ein Modul pro Bereich (`src/lib/mcp/tools/{recipes,plan,shopping,staples,masterdata,ingredients,ical,admin}.ts`).
+- Paritätstest (A9) aktivieren.
+- Unit-Tests pro Bereich: Tool im Prozess über den SDK-Client gegen eine Test-DB aufrufen, mit gesetztem Principal. Auch Scope-Verweigerung testen.
+- Tool-Beschreibungen gegenlesen. Ein kurzer „Leitfaden“-Prompt (MCP Prompt) erklärt die Nomly-Domäne (Woche, Standards, Lager, Supermarkt-Filter).
+
+### Phase 5 — Härtung und Betrieb
+- Token-Lebensdauern: Access-Token 1 h, Refresh-Token 30 Tage (Default).
+- Verbundene Clients in den Einstellungen unter „Verbundene Apps“ anzeigen und widerrufbar machen (Consent bzw. Refresh-Token löschen).
+- Logging der MCP-Aufrufe (Tool, User, Dauer, Fehler), ohne Payload.
+- `docs/mcp.md`: Client einrichten, Scopes, Authentik-Konfiguration. `AGENTS.md` ergänzen.
+- Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, die Migration läuft im Entrypoint.
+
+## Verworfene Alternativen zur Nutzerübernahme
+- **Nutzer beim ersten Aufruf über das alte iron-session-Cookie korrigieren:** Das Cookie enthält `sub` und `email`, die Zuordnung wäre also möglich. Dafür müsste `email` aber nach der Migration eine Zeit lang leer sein dürfen, entgegen dem Standard-Schema. iron-session bliebe als Übergangscode im Proxy, die Session müsste über better-auth-Interna erzeugt werden, und Geräte ohne gültiges Cookie bräuchten trotzdem einen zweiten Weg.
+- **Beim Authentik-Login über den Namen zuordnen:** Der Name ist nicht eindeutig und in Authentik änderbar. Jedes Konto mit passendem Namen würde den Nutzer übernehmen. Der Login liefert ohnehin den eindeutigen `sub`, und die vorab angelegte `account`-Zeile ordnet darüber sicher zu. Was dabei fehlt, ist nur die E-Mail für die Zeit bis zum ersten Login, und die liefert Phase 1a.
+
+## Risiken
+- **Next-Kontext beim In-Process-Aufruf** (A7): Falls `headers()`/`cookies()` innerhalb des MCP-Handlers Probleme machen, ist der Fallback, die betroffenen Routen in die Teile „Parse/Validate“ und „Execute“ aufzuspalten und `execute` aus dem Tool aufzurufen. Phase 0 klärt das.
+- **Umbau der `user`-Tabelle** (A1): Geht die Zuordnung `sub` → `account` schief, legt better-auth beim ersten Login neue Nutzer an, und Favoriten und Einkaufshistorie wären verwaist. Abhilfe: die Migration auf einer Prod-Kopie testen und in Phase 0 prüfen, dass better-auth ein Login über `(providerId, accountId)` zuordnet. Die echten E-Mail-Adressen aus Phase 1a sichern zusätzlich ab, falls better-auth stattdessen über die E-Mail zuordnet.
+- **Auth-Umbau berührt jede Anfrage:** Phase 1 wird separat ausgeliefert und stabilisiert, bevor der MCP-Server kommt.
+- **Offline/PWA:** Der Service Worker und `request-guard.tsx` (Reload-Loop-Schutz) hängen am 401 mit `x-nomly-reauth`. Dieses Verhalten bleibt, die E2E-Specs für 503/401 müssen grün bleiben.
+- **better-auth 1.7 ist jung** (CIMD/MCP-Profil 2026-07-28): Versionen exakt pinnen.

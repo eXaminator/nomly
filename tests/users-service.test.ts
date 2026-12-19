@@ -90,6 +90,41 @@ describe("upsertUserFromSession", () => {
     expect(ensureUserFromSession({ sub: undefined, name: "x" })).toBeNull();
   });
 
+  it("upsertUserFromSession stores the email and keeps it when a later login omits it", async () => {
+    const { upsertUserFromSession } = await import("@/lib/users/service");
+    const u = upsertUserFromSession({ sub: "s3", name: "Opa", email: "opa@x.test", lastLoginAt: 100 });
+    expect(u.email).toBe("opa@x.test");
+
+    const changed = upsertUserFromSession({ sub: "s3", name: "Opa", email: "opa@y.test", lastLoginAt: 200 });
+    expect(changed.email).toBe("opa@y.test");
+
+    const kept = upsertUserFromSession({ sub: "s3", name: "Opa", lastLoginAt: 300 });
+    expect(kept.email).toBe("opa@y.test");
+  });
+
+  it("ensureUserFromSession fills in a missing email from the session", async () => {
+    const { db } = await import("@/db");
+    const { user } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { upsertUserFromSession } = await import("@/lib/users/service");
+    const { ensureUserFromSession } = await import("@/lib/users/current");
+
+    // A user from before the email column: no email stored.
+    const u = upsertUserFromSession({ sub: "s4", name: "Opa", lastLoginAt: 100 });
+    expect(u.email).toBeNull();
+
+    // A session without an email changes nothing.
+    expect(ensureUserFromSession({ sub: "s4", name: "Opa" })?.email).toBeNull();
+
+    // The next page view with an email in the session fills it in.
+    const filled = ensureUserFromSession({ sub: "s4", name: "Opa", email: "opa@x.test" });
+    expect(filled?.email).toBe("opa@x.test");
+    const row = db.select().from(user).where(eq(user.id, u.id)).get();
+    expect(row?.email).toBe("opa@x.test");
+    // last_login is still the login's job, not the page view's.
+    expect(row?.lastLoginAt).toBe(100);
+  });
+
   it("removeUser deletes the user and cascades favorites", async () => {
     const { upsertUserFromSession, removeUser, listUsers } = await import("@/lib/users/service");
     const { favoriteRecipeIdsForUser } = await import("@/lib/recipes/favorites");

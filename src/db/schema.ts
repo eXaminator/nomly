@@ -499,6 +499,12 @@ export const user = sqliteTable("user", {
   sub: text("sub").notNull().unique(),
   /** Latest display name from the OIDC claims. */
   name: text("name").notNull(),
+  /**
+   * Latest email from the OIDC claims (null until the user's next visit after
+   * this column was added). Collected ahead of the better-auth migration,
+   * whose user model requires it.
+   */
+  email: text("email"),
   lastLoginAt: integer("last_login_at").notNull().default(now),
   /**
    * Set once the tag→favorite backfill has run for this user (null = pending).
