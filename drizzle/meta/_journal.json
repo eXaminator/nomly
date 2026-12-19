@@ -400,6 +400,13 @@
       "when": 1796240345411,
       "tag": "0056_supermarket_drop_logo_padding",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797720083599,
+      "tag": "0057_user_email",
+      "breakpoints": true
     }
   ]
 }
