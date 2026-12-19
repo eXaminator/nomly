@@ -1,6 +1,7 @@
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db/index.ts";
 import {
+  mealPlan,
   recipe,
   recipeFavorite,
   recipeIngredient,
@@ -33,6 +34,13 @@ import { deriveDiet, type IngredientDietaryClass } from "./diet.ts";
 import { isOptionalIngredient } from "./optional.ts";
 import { fold, matchRecipe, parseQuery } from "./search.ts";
 import { favoriteRecipeIdsForUser } from "./favorites.ts";
+import {
+  compareRecipes,
+  DEFAULT_RECIPE_SORT,
+  isDefaultRecipeSort,
+  type RecipeSort,
+} from "./sort.ts";
+import { todayIso } from "../meal-plans/dates.ts";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -803,7 +811,29 @@ export type ListRecipesOptions = {
   /** When set, each returned item's `isFavorite` reflects this user's
    *  favorites. */
   currentUserId?: number;
+  /** List order. With the default (name A–Z) an active search query ranks by
+   *  relevance first; any other sort wins over relevance. */
+  sort?: RecipeSort;
 };
+
+/** Most recent cook day (today included, leftover days excluded) per recipe —
+ *  feeds the "Zuletzt gekocht" sort. */
+function lastCookedByRecipe(today: string): Map<number, string> {
+  const rows = db
+    .select({
+      recipeId: mealPlan.recipeId,
+      last: sql<string | null>`MAX(${mealPlan.date})`,
+    })
+    .from(mealPlan)
+    .where(
+      and(sql`${mealPlan.date} <= ${today}`, eq(mealPlan.isLeftover, false)),
+    )
+    .groupBy(mealPlan.recipeId)
+    .all();
+  const out = new Map<number, string>();
+  for (const r of rows) if (r.last) out.set(r.recipeId, r.last);
+  return out;
+}
 
 /**
  * One folded `" "`-joined string per recipe containing canonical names +
@@ -932,13 +962,21 @@ export function listRecipes(opts: ListRecipesOptions = {}): RecipeListItem[] {
     scored.push({ row: r, rank: match.rank });
   }
 
-  const queryActive = parsed.tokens.length > 0;
-  scored.sort((a, b) => {
-    if (queryActive && a.rank !== b.rank) return b.rank - a.rank;
-    return a.row.title.localeCompare(b.row.title, "de");
+  const sort = opts.sort ?? DEFAULT_RECIPE_SORT;
+  const rankFirst = parsed.tokens.length > 0 && isDefaultRecipeSort(sort);
+  const lastCooked =
+    sort.key === "cooked" ? lastCookedByRecipe(todayIso()) : null;
+  const cmp = compareRecipes(sort);
+  const ordered = scored.map((s) => ({
+    ...s,
+    sortable: { ...s.row, lastCooked: lastCooked?.get(s.row.id) ?? null },
+  }));
+  ordered.sort((a, b) => {
+    if (rankFirst && a.rank !== b.rank) return b.rank - a.rank;
+    return cmp(a.sortable, b.sortable);
   });
 
-  return scored.map(({ row: r }) => {
+  return ordered.map(({ row: r }) => {
     const recipeTags = (tagsByRecipe.get(r.id) ?? []).slice().sort();
     const dietRow = dietByRecipe.get(r.id) ?? {
       isVegan: true,

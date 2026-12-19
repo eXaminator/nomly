@@ -1,4 +1,5 @@
 import type { ListRecipesOptions } from "./service.ts";
+import { parseRecipeSort } from "./sort.ts";
 
 /** Shared parsing for the recipe-list filter params, used by both the
  *  `/rezepte` page (SSR first page) and `GET /api/v1/recipes` (full list).
@@ -36,6 +37,8 @@ export function toListOptions(
     update?: string | null;
     /** Filter to recipes favorited by this user id (the `fav` query param). */
     fav?: string | null;
+    /** List order, `<key>:<asc|desc>` (the `sort` query param). */
+    sort?: string | null;
   },
   /** The viewer's user id — populates each item's `isFavorite`. */
   currentUserId?: number,
@@ -47,6 +50,7 @@ export function toListOptions(
     diet: parseDiet(params.diet),
     needsUpdate: params.update === "1" ? true : undefined,
     favoriteOfUserId: parseUserId(params.fav),
+    sort: parseRecipeSort(params.sort),
     currentUserId,
   };
 }

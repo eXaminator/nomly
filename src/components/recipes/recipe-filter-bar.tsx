@@ -3,11 +3,18 @@
 import * as React from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
+import {
+  DEFAULT_RECIPE_SORT,
+  encodeRecipeSort,
+  isDefaultRecipeSort,
+  type RecipeSort as RecipeSortValue,
+} from "@/lib/recipes/sort";
 import { DietFilter, type DietChoice } from "./diet-filter";
 import { FavoritesFilter, type FavoriteUserOption } from "./favorites-filter";
 import { NeedsUpdateFilter } from "./needs-update-filter";
 import { RandomizeButton } from "./randomize-button";
 import { RecipeSearch } from "./recipe-search";
+import { RecipeSort } from "./recipe-sort";
 import { TagFilterBar, type TagFilterValue } from "./tag-filter-bar";
 
 /**
@@ -21,6 +28,9 @@ export type RecipeFilterValue = {
   tags: TagFilterValue;
   diet: DietChoice;
   needsUpdate: boolean;
+  /** List order. Not a filter — "Zurücksetzen" keeps it, and it doesn't count
+   *  toward the active-filter badge — but it travels with the same query. */
+  sort: RecipeSortValue;
 };
 
 export const EMPTY_RECIPE_FILTER: RecipeFilterValue = {
@@ -28,6 +38,7 @@ export const EMPTY_RECIPE_FILTER: RecipeFilterValue = {
   tags: { must: [], not: [] },
   diet: "all",
   needsUpdate: false,
+  sort: DEFAULT_RECIPE_SORT,
 };
 
 /** Serialise the filter into the query string the recipes API expects — the
@@ -40,6 +51,7 @@ export function recipeFilterToQuery(f: RecipeFilterValue): string {
   if (f.tags.not.length > 0) p.set("not", f.tags.not.join(","));
   if (f.diet !== "all") p.set("diet", f.diet);
   if (f.needsUpdate) p.set("update", "1");
+  if (!isDefaultRecipeSort(f.sort)) p.set("sort", encodeRecipeSort(f.sort));
   return p.toString();
 }
 
@@ -200,6 +212,10 @@ function FullRecipeFilterBar({
         {users ? (
           <FavoritesFilter users={users} currentUserId={currentUserId ?? null} />
         ) : null}
+        <RecipeSort
+          value={value?.sort}
+          onChange={patch ? (sort) => patch({ sort }) : undefined}
+        />
         <RandomizeButton />
       </div>
       {allTags.length > 0 ? (
@@ -214,9 +230,10 @@ function FullRecipeFilterBar({
 }
 
 /**
- * Planner variant: the search and the randomize control stay on screen; diet,
- * "Update nötig" and tags sit behind a "Filter" toggle that shows how many of
- * them are active — so a short screen keeps its height for the recipe list.
+ * Planner variant: the search, the sort and the randomize control stay on
+ * screen; diet, "Update nötig" and tags sit behind a "Filter" toggle that shows
+ * how many of them are active — so a short screen keeps its height for the
+ * recipe list.
  * Controlled mode only (the planner keeps filter state in React).
  */
 function CollapsibleRecipeFilterBar({
@@ -239,7 +256,7 @@ function CollapsibleRecipeFilterBar({
   return (
     <div className="flex flex-col gap-2">
       <RecipeSearch value={value.q} onChange={(q) => patch({ q })} />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setOpen(!open)}
@@ -264,10 +281,13 @@ function CollapsibleRecipeFilterBar({
             className={cn("size-3.5 transition-transform", open && "rotate-180")}
           />
         </button>
+        <RecipeSort value={value.sort} onChange={(sort) => patch({ sort })} />
         {count > 0 ? (
           <button
             type="button"
-            onClick={() => onChange({ ...EMPTY_RECIPE_FILTER, q: value.q })}
+            onClick={() =>
+              onChange({ ...EMPTY_RECIPE_FILTER, q: value.q, sort: value.sort })
+            }
             className="h-8 rounded-full px-2 text-xs text-[var(--color-muted-fg)] hover:text-[var(--color-fg)] pointer-coarse:h-10"
           >
             Zurücksetzen

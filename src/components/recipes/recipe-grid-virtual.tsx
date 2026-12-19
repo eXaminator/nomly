@@ -19,6 +19,8 @@ type Filters = {
   update?: string;
   /** User id whose favorites to show (the `fav` query param). */
   fav?: string;
+  /** List order, `<key>:<asc|desc>` (the `sort` query param). */
+  sort?: string;
 };
 
 type Props = {
@@ -84,8 +86,8 @@ export function RecipeGridVirtual({
   totalUnfiltered,
   filters,
 }: Props) {
-  const { q, must, not, diet, update, fav } = filters;
-  const filterKey = `${q ?? ""}|${must ?? ""}|${not ?? ""}|${diet ?? ""}|${update ?? ""}|${fav ?? ""}`;
+  const { q, must, not, diet, update, fav, sort } = filters;
+  const filterKey = `${q ?? ""}|${must ?? ""}|${not ?? ""}|${diet ?? ""}|${update ?? ""}|${fav ?? ""}|${sort ?? ""}`;
   const filtersActive = Boolean(q?.trim() || must || not || diet || update || fav);
 
   // `loaded` is tagged with the filter key it belongs to, so a stale result
@@ -110,6 +112,7 @@ export function RecipeGridVirtual({
     if (diet) params.set("diet", diet);
     if (update) params.set("update", update);
     if (fav) params.set("fav", fav);
+    if (sort) params.set("sort", sort);
     const qs = params.toString();
     fetch(`/api/v1/recipes${qs ? `?${qs}` : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
@@ -122,7 +125,7 @@ export function RecipeGridVirtual({
     return () => {
       active = false;
     };
-  }, [filterKey, q, must, not, diet, update, fav]);
+  }, [filterKey, q, must, not, diet, update, fav, sort]);
 
   const full = loaded?.key === filterKey ? loaded.recipes : null;
   const recipes = full ?? initialRecipes;
