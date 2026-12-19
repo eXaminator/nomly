@@ -10,6 +10,8 @@ import {
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { DietBadge } from "@/components/recipes/diet-badge";
 import { DietMarker } from "@/components/recipes/diet-marker";
 import { NeedsUpdateToggle } from "@/components/recipes/needs-update-toggle";
@@ -54,8 +56,11 @@ function FixedAmountMarker({ fixed }: { fixed: boolean }) {
 
 /**
  * The recipe body — title, meta, photo, ingredients and instructions.
- * Shared by the full recipe page (`showEdit`) and the chrome-less embed view
- * used by the Home Assistant iframe (`showEdit={false}`, `mealPlanId={null}`).
+ * Shared by the full recipe page (`showEdit`), the chrome-less embed view
+ * used by the Home Assistant iframe (`showEdit={false}`, `mealPlanId={null}`)
+ * and the in-page preview dialog (`showTitle={false}` — its title bar holds
+ * the name) — one component, so all three format ingredients and
+ * instructions identically.
  */
 export function RecipeDetail({
   recipe,
@@ -64,6 +69,8 @@ export function RecipeDetail({
   showEdit,
   showTitle = true,
   mealDate = null,
+  onNeedsUpdateChanged,
+  className = "mx-auto max-w-4xl",
 }: {
   recipe: RecipeView;
   mealPlanId: number | null;
@@ -81,18 +88,35 @@ export function RecipeDetail({
   /** When false, the recipe-name heading is hidden — used by the embed view
    *  where the surrounding chrome (e.g. the HA popup header) already shows it. */
   showTitle?: boolean;
+  /** Called after the needs-update toggle wrote — lets a client-side host
+   *  (the preview dialog) reload, where `router.refresh()` does not reach. */
+  onNeedsUpdateChanged?: () => void;
+  /** Outer wrapper classes; the page centres a capped column by default. */
+  className?: string;
 }) {
   const descriptionHtml = renderMarkdown(recipe.description);
 
   return (
     <UpcomingUsesProvider mealPlanId={mealPlanId}>
-      <div className="mx-auto max-w-4xl">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className={className}>
+        {/* Without a heading, the meta + tags block is centred as a whole
+            against the action buttons; with one, everything hangs from the top. */}
+        <div
+          className={cn(
+            "flex flex-col gap-4 sm:flex-row sm:justify-between",
+            showTitle ? "sm:items-start" : "sm:items-center",
+          )}
+        >
           <div className="flex-1">
             {showTitle ? (
               <h1 className="text-3xl font-semibold tracking-tight">{recipe.title}</h1>
             ) : null}
-            <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-[var(--color-muted-fg)]">
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-4 text-sm text-[var(--color-muted-fg)]",
+                showTitle && "mt-2",
+              )}
+            >
               <DietBadge
                 isVegan={recipe.isVegan}
                 isVegetarian={recipe.isVegetarian}
@@ -141,30 +165,38 @@ export function RecipeDetail({
           </div>
           {/* The needs-update toggle renders everywhere — including the
               embed/iframe view, whose allow-list permits exactly this one
-              write. Only the edit link is gated by `showEdit`. */}
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <FavoriteToggle recipeId={recipe.id} initial={recipe.isFavorite} />
-            <NeedsUpdateToggle
-              recipeId={recipe.id}
-              initial={recipe.needsUpdate}
-            />
-            {showEdit ? (
-              <>
-                <Button asChild variant="outline">
-                  <Link href={`/rezepte/${recipe.id}/kopieren`}>
-                    <Copy className="size-4" />
-                    Kopieren
-                  </Link>
-                </Button>
-                <Button asChild variant="outline">
-                  <Link href={`/rezepte/${recipe.id}/bearbeiten`}>
-                    <Pencil className="size-4" />
-                    Bearbeiten
-                  </Link>
-                </Button>
-              </>
-            ) : null}
-          </div>
+              write. Only the edit link is gated by `showEdit`.
+              Icon-only buttons, named by a hover/focus tooltip and their
+              aria-label, so they fit beside the title. */}
+          <TooltipProvider>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <FavoriteToggle recipeId={recipe.id} initial={recipe.isFavorite} />
+              <NeedsUpdateToggle
+                recipeId={recipe.id}
+                initial={recipe.needsUpdate}
+                tooltip
+                onChanged={onNeedsUpdateChanged}
+              />
+              {showEdit ? (
+                <>
+                  <IconTooltip label="Kopieren">
+                    <Button asChild variant="outline" size="icon">
+                      <Link href={`/rezepte/${recipe.id}/kopieren`} aria-label="Kopieren">
+                        <Copy className="size-4" />
+                      </Link>
+                    </Button>
+                  </IconTooltip>
+                  <IconTooltip label="Bearbeiten">
+                    <Button asChild variant="outline" size="icon">
+                      <Link href={`/rezepte/${recipe.id}/bearbeiten`} aria-label="Bearbeiten">
+                        <Pencil className="size-4" />
+                      </Link>
+                    </Button>
+                  </IconTooltip>
+                </>
+              ) : null}
+            </div>
+          </TooltipProvider>
         </div>
 
         <NeedsUpdateHint recipe={recipe} className="mt-6" />

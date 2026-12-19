@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
 import {
   Dialog,
   DialogBody,
@@ -29,6 +30,7 @@ export function NeedsUpdateToggle({
   initial,
   size,
   iconOnly = false,
+  tooltip = false,
   onChanged,
 }: {
   recipeId: number;
@@ -40,6 +42,10 @@ export function NeedsUpdateToggle({
    *  the "Mahlzeiten hinzufügen" dialog). The label moves into the
    *  aria-label; the tooltip stays. */
   iconOnly?: boolean;
+  /** Full-size icon button (like its neighbours on the recipe view) named by
+   *  a Radix tooltip instead of the native title — needs a
+   *  `TooltipProvider` ancestor. */
+  tooltip?: boolean;
   /** Called after a successful write — for client-fetched views (the recipe
    *  preview dialog) that must reload to show the reason hint. */
   onChanged?: () => void;
@@ -69,22 +75,20 @@ export function NeedsUpdateToggle({
   }
 
   const label = needsUpdate ? "Update vorgemerkt" : "Update vormerken";
+  const hint = needsUpdate
+    ? "Update-Markierung entfernen"
+    : "Rezept für ein späteres Update vormerken";
 
-  return (
-    <>
+  const button = (
       <Button
         type="button"
         variant="outline"
-        size={size}
+        size={tooltip ? "icon" : size}
         onClick={() => (needsUpdate ? void save(false) : setAsking(true))}
         disabled={saving}
         aria-pressed={needsUpdate}
-        aria-label={iconOnly ? label : undefined}
-        title={
-          needsUpdate
-            ? "Update-Markierung entfernen"
-            : "Rezept für ein späteres Update vormerken"
-        }
+        aria-label={iconOnly || tooltip ? label : undefined}
+        title={tooltip ? undefined : hint}
         className={cn(
           iconOnly && "h-7 w-7 p-0",
           needsUpdate &&
@@ -92,8 +96,13 @@ export function NeedsUpdateToggle({
         )}
       >
         <Wrench className="size-4" />
-        {iconOnly ? null : label}
+        {iconOnly || tooltip ? null : label}
       </Button>
+  );
+
+  return (
+    <>
+      {tooltip ? <IconTooltip label={hint}>{button}</IconTooltip> : button}
       <NeedsUpdateReasonDialog
         open={asking}
         onClose={() => setAsking(false)}

@@ -28,8 +28,13 @@ export function DialogOverlay({
 export function DialogContent({
   className,
   children,
+  hideClose = false,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  /** Drop the built-in corner close button — for dialogs whose own header
+   *  bar places a `DialogClose` in line with its other controls. */
+  hideClose?: boolean;
+}) {
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -53,10 +58,12 @@ export function DialogContent({
         {...props}
       >
         {children}
+        {hideClose ? null : (
         <DialogPrimitive.Close className="absolute right-1.5 top-[max(0.375rem,env(safe-area-inset-top))] inline-flex size-11 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none sm:right-4 sm:top-4 sm:size-auto">
           <X className="size-4" />
           <span className="sr-only">Schließen</span>
         </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPortal>
   );

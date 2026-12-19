@@ -2,300 +2,311 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Clock, ExternalLink, Lock, Pencil, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, X } from "lucide-react";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { DietBadge } from "@/components/recipes/diet-badge";
-import { IngredientLine } from "@/components/recipes/ingredient-line";
-import { displayAmount } from "@/components/recipes/ingredient-read-line";
-import { NeedsUpdateToggle } from "@/components/recipes/needs-update-toggle";
-import {
-  FlaggedIngredientMarker,
-  NeedsUpdateHint,
-  flaggedIngredientRowClass,
-} from "@/components/recipes/needs-update-hint";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { RecipeDetail } from "@/components/recipes/recipe-detail";
 import { cn } from "@/lib/cn";
-import {
-  UpcomingUsesButton,
-  UpcomingUsesProvider,
-} from "@/components/recipes/ingredient-upcoming-uses";
-import { renderMarkdown } from "@/lib/markdown";
-import { RecipeRemindersNote } from "@/components/reminders/recipe-reminders-note";
-import { isOptionalIngredient } from "@/lib/recipes/optional";
 import type { RecipeView } from "@/lib/recipes/types";
 
-type Props = {
-  recipeId: number | null;
-  /** When set, enables the per-ingredient "upcoming uses" affordance and
-   *  threads the meal id into the Vollansicht link so the full recipe page
-   *  inherits the same context. */
+/** One recipe the preview can show, optionally tied to a planned meal. */
+export type RecipePreviewEntry = {
+  recipeId: number;
+  /** When set, enables the per-ingredient "upcoming uses" affordance, the
+   *  chosen-alternative highlighting, and threads the meal id into the
+   *  Vollansicht link so the full recipe page inherits the same context. */
   mealPlanId?: number | null;
   /** Date of that meal — lets the reminder note show concrete days/times. */
   mealDate?: string | null;
+};
+
+/** What the preview is showing: the list it was opened from (in on-screen
+ *  order) and the position in it. ←/→ and the header arrows walk the list. */
+export type RecipePreviewState = {
+  entries: RecipePreviewEntry[];
+  index: number;
+};
+
+/**
+ * Open a preview on `entry`, using `list` for prev/next navigation. When the
+ * entry isn't part of the list (e.g. a reminder whose meal is off-screen) the
+ * preview shows just that one recipe.
+ */
+export function previewFromList(
+  entry: RecipePreviewEntry,
+  list: RecipePreviewEntry[],
+): RecipePreviewState {
+  const index = list.findIndex(
+    (e) =>
+      e.recipeId === entry.recipeId &&
+      (e.mealPlanId ?? null) === (entry.mealPlanId ?? null),
+  );
+  return index >= 0 ? { entries: list, index } : { entries: [entry], index: 0 };
+}
+
+type Loaded = RecipeView & { chosenIngredientIds?: number[] };
+
+const entryKey = (e: RecipePreviewEntry) => `${e.recipeId}:${e.mealPlanId ?? "none"}`;
+
+function fetchEntry(e: RecipePreviewEntry): Promise<Loaded> {
+  const url =
+    e.mealPlanId != null
+      ? `/api/v1/recipes/${e.recipeId}?meal=${e.mealPlanId}`
+      : `/api/v1/recipes/${e.recipeId}`;
+  return fetch(url).then(async (res) => {
+    if (!res.ok) throw new Error(`Status ${res.status}`);
+    return (await res.json()) as Loaded;
+  });
+}
+
+type Props = {
+  preview: RecipePreviewState | null;
+  onIndexChange: (index: number) => void;
   onClose: () => void;
 };
 
-export function RecipePreviewDialog({
-  recipeId,
-  mealPlanId = null,
-  mealDate = null,
-  onClose,
-}: Props) {
-  const open = recipeId != null;
+export function RecipePreviewDialog({ preview, onIndexChange, onClose }: Props) {
+  const open = preview != null;
   return (
     <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : undefined)}>
-      <DialogContent className="sm:max-w-3xl">
-        {/* Remount on every new recipeId so the inner body re-fetches with
-            a fresh loading state — avoids setState-in-effect resets. */}
-        <DialogBody className="p-0">
-          {recipeId != null ? (
-            <RecipeBody
-              key={`${recipeId}:${mealPlanId ?? "none"}`}
-              recipeId={recipeId}
-              mealPlanId={mealPlanId}
-              mealDate={mealDate}
-            />
-          ) : null}
-        </DialogBody>
+      <DialogContent
+        className="sm:max-w-4xl"
+        hideClose
+        // Focus the dialog itself rather than its first button — otherwise
+        // the "Vorheriges Rezept" tooltip pops open on every open.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
+        {preview ? (
+          <PreviewContent preview={preview} onIndexChange={onIndexChange} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function RecipeBody({
-  recipeId,
-  mealPlanId,
-  mealDate,
+function PreviewContent({
+  preview,
+  onIndexChange,
 }: {
-  recipeId: number;
-  mealPlanId: number | null;
-  mealDate: string | null;
+  preview: RecipePreviewState;
+  onIndexChange: (index: number) => void;
 }) {
-  const [recipe, setRecipe] = React.useState<RecipeView | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const { entries, index } = preview;
+  const entry = entries[index];
+  const key = entryKey(entry);
+  const hasPrev = index > 0;
+  const hasNext = index < entries.length - 1;
+
+  // Last successfully loaded recipe. While the next one loads, the previous
+  // one stays visible (dimmed) instead of flashing a loading screen.
+  const [loaded, setLoaded] = React.useState<{ key: string; data: Loaded } | null>(null);
+  const [failed, setFailed] = React.useState<{ key: string; message: string } | null>(null);
   // Bumped after the wrench toggle writes, to reload the reason hint and the
   // flagged lines.
   const [reloadKey, setReloadKey] = React.useState(0);
+  // Neighbour prefetches, consumed once — a revisit fetches fresh, so toggles
+  // changed meanwhile (favourite, needs-update) never show stale state.
+  const prefetched = React.useRef(new Map<string, Promise<Loaded>>());
 
   React.useEffect(() => {
     let cancelled = false;
-    fetch(`/api/v1/recipes/${recipeId}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Status ${res.status}`);
-        const data = (await res.json()) as RecipeView;
-        if (!cancelled) setRecipe(data);
+    const pending = prefetched.current.get(key) ?? fetchEntry(entry);
+    prefetched.current.delete(key);
+    pending
+      .then((data) => {
+        if (cancelled) return;
+        setLoaded({ key, data });
+        setFailed(null);
+        // Warm the neighbours so arrow-stepping feels instant.
+        for (const n of [entries[index - 1], entries[index + 1]]) {
+          if (!n) continue;
+          const nk = entryKey(n);
+          if (nk === key || prefetched.current.has(nk)) continue;
+          const p = fetchEntry(n);
+          p.catch(() => prefetched.current.delete(nk));
+          prefetched.current.set(nk, p);
+        }
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : "Fehler beim Laden");
+        setFailed({ key, message: e instanceof Error ? e.message : "Fehler beim Laden" });
       });
     return () => {
       cancelled = true;
     };
-  }, [recipeId, reloadKey]);
+    // `entry`/`entries` are identified by `key`/`index`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, index, reloadKey]);
 
-  if (error) {
-    return (
-      <div className="p-6">
-        <DialogHeader>
-          <DialogTitle>Rezept konnte nicht geladen werden</DialogTitle>
-        </DialogHeader>
-        <p className="mt-2 text-sm text-[var(--color-muted-fg)]">{error}</p>
-      </div>
-    );
-  }
+  const go = React.useCallback(
+    (delta: -1 | 1) => {
+      const next = index + delta;
+      if (next >= 0 && next < entries.length) onIndexChange(next);
+    },
+    [index, entries.length, onIndexChange],
+  );
 
-  if (!recipe) {
-    return (
-      <div className="p-6">
-        <DialogHeader>
-          <DialogTitle className="opacity-70">Wird geladen…</DialogTitle>
-        </DialogHeader>
-      </div>
-    );
-  }
+  // ←/→ step through the list while the dialog is open — unless the user is
+  // typing, a modifier is held, or something inside already handled the key.
+  React.useEffect(() => {
+    if (entries.length < 2) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.isContentEditable ||
+          t.closest("input, textarea, select, [role='slider'], [role='menu'], [role='listbox']"))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      go(e.key === "ArrowLeft" ? -1 : 1);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [entries.length, go]);
 
-  const descriptionHtml = renderMarkdown(recipe.description);
+  // Each newly shown recipe starts at the top. Phones scroll the whole
+  // dialog, larger screens only the body.
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+  const shownKey = loaded?.key;
+  React.useEffect(() => {
+    // `bodyRef` is a sentinel at the top of the DialogBody scroller.
+    const body = bodyRef.current?.parentElement;
+    if (!body) return;
+    body.scrollTop = 0;
+    const dialog = body.closest<HTMLElement>("[role='dialog']");
+    if (dialog) dialog.scrollTop = 0;
+  }, [shownKey]);
 
-  const fullViewHref =
-    mealPlanId != null
-      ? `/rezepte/${recipe.id}?meal=${mealPlanId}`
-      : `/rezepte/${recipe.id}`;
+  const error = failed?.key === key ? failed.message : null;
+  const isStale = loaded != null && loaded.key !== key;
+  const recipe = loaded?.data;
+  // The entry the visible recipe belongs to (lags `entry` while loading).
+  const shown = entries.find((e) => entryKey(e) === loaded?.key) ?? entry;
+
+  const chosenIngredientIds = React.useMemo(
+    () => (recipe?.chosenIngredientIds ? new Set(recipe.chosenIngredientIds) : undefined),
+    [recipe],
+  );
+
+  const headerTitle = error
+    ? "Rezept konnte nicht geladen werden"
+    : (recipe?.title ?? "Wird geladen…");
+  const fullViewHref = recipe
+    ? shown.mealPlanId != null
+      ? `/rezepte/${recipe.id}?meal=${shown.mealPlanId}`
+      : `/rezepte/${recipe.id}`
+    : null;
 
   return (
-    <UpcomingUsesProvider mealPlanId={mealPlanId}>
-    <div className="flex flex-col">
-      {recipe.photoPath ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={`/api/v1/${recipe.photoPath}`}
-          alt={recipe.title}
-          className="aspect-[16/9] w-full object-cover"
-        />
-      ) : null}
-      <div className="space-y-6 p-6">
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex-1">
-            <DialogTitle className="text-2xl font-semibold tracking-tight">
-              {recipe.title}
-            </DialogTitle>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--color-muted-fg)]">
-              <DietBadge
-                isVegan={recipe.isVegan}
-                isVegetarian={recipe.isVegetarian}
-                confidence={recipe.dietConfidence}
-              />
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="size-4" />
-                {recipe.servings} Portion{recipe.servings === 1 ? "" : "en"}
-              </span>
-              {recipe.prepTimeMin ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="size-4" />
-                  Vorb. {recipe.prepTimeMin} Min.
-                </span>
-              ) : null}
-              {recipe.cookTimeMin ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="size-4" />
-                  Kochzeit {recipe.cookTimeMin} Min.
-                </span>
-              ) : null}
-              {recipe.sourceUrl ? (
-                <a
-                  href={recipe.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 underline underline-offset-2 hover:text-[var(--color-fg)]"
-                >
-                  <ExternalLink className="size-4" />
-                  Quelle
-                </a>
-              ) : null}
-            </div>
-            {recipe.tags.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {recipe.tags.map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-full bg-[var(--color-muted)] px-2.5 py-0.5 text-xs text-[var(--color-fg)]"
-                  >
-                    {t}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-2">
-            <NeedsUpdateToggle
-              recipeId={recipe.id}
-              initial={recipe.needsUpdate}
-              size="sm"
-              onChanged={() => setReloadKey((k) => k + 1)}
-            />
-            <Button asChild variant="outline" size="sm">
-              <Link href={fullViewHref}>Vollansicht</Link>
-            </Button>
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`/rezepte/${recipe.id}/bearbeiten`}>
-                <Pencil className="size-4" />
-                Bearbeiten
+    <TooltipProvider>
+      {/* Window-style title bar: list navigation left, the recipe title in
+          the middle, "Vollansicht" + close at the right edge. Every control
+          is the same 36px ghost icon button, so they share one centre line.
+          Sticky on phones, where the whole dialog scrolls. */}
+      <div className="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-[var(--color-border)] bg-[var(--color-card)] px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:static sm:py-2">
+        {entries.length > 1 ? (
+          <>
+            <IconTooltip label="Vorheriges Rezept (←)">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9"
+                aria-label="Vorheriges Rezept"
+                disabled={!hasPrev}
+                onClick={() => go(-1)}
+              >
+                <ChevronLeft />
+              </Button>
+            </IconTooltip>
+            <span
+              className="min-w-12 text-center text-sm tabular-nums text-[var(--color-muted-fg)]"
+              aria-live="polite"
+            >
+              {index + 1} / {entries.length}
+            </span>
+            <IconTooltip label="Nächstes Rezept (→)">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9"
+                aria-label="Nächstes Rezept"
+                disabled={!hasNext}
+                onClick={() => go(1)}
+              >
+                <ChevronRight />
+              </Button>
+            </IconTooltip>
+            <span className="mx-1 h-5 w-px shrink-0 bg-[var(--color-border)]" aria-hidden />
+          </>
+        ) : null}
+        <DialogTitle
+          className={cn(
+            "min-w-0 flex-1 truncate text-base leading-9 font-semibold",
+            // Without the nav, line the title up with the body's 1.5rem inset.
+            entries.length > 1 ? "pl-1" : "pl-3",
+            !recipe && !error && "opacity-70",
+          )}
+          title={headerTitle}
+        >
+          {headerTitle}
+        </DialogTitle>
+        {fullViewHref ? (
+          <IconTooltip label="Vollansicht">
+            <Button asChild variant="ghost" size="icon" className="size-9">
+              <Link href={fullViewHref} aria-label="Vollansicht">
+                <Maximize2 />
               </Link>
             </Button>
-          </div>
-        </header>
-
-        <NeedsUpdateHint recipe={recipe} />
-        <RecipeRemindersNote reminders={recipe.reminders} mealDate={mealDate} />
-
-        {descriptionHtml ? (
-          <div
-            className="markdown text-[var(--color-fg)]"
-            dangerouslySetInnerHTML={{ __html: descriptionHtml }}
-          />
+          </IconTooltip>
         ) : null}
-
-        <div className="space-y-8">
-          {recipe.sections.map((section) => {
-            const html = renderMarkdown(section.instructions);
-            return (
-              <section key={section.id} className="space-y-3">
-                {section.title ? (
-                  <h3 className="text-lg font-semibold tracking-tight">
-                    {section.title}
-                  </h3>
-                ) : null}
-                <div className="grid gap-6 lg:grid-cols-[18rem_1fr]">
-                  <ul className="space-y-1 text-sm">
-                    {section.ingredients.map((ing) => (
-                      <li
-                        key={ing.id}
-                        className={cn(
-                          "flex items-start gap-2",
-                          isOptionalIngredient(ing) && "italic opacity-65",
-                          ing.needsUpdate && flaggedIngredientRowClass,
-                        )}
-                      >
-                        <UpcomingUsesButton
-                          ingredientId={ing.ingredientId}
-                          ingredientName={ing.canonicalIngredientName ?? ing.ingredientName}
-                        />
-                        <span className="inline-flex min-w-12 items-center gap-1 font-mono text-[var(--color-muted-fg)]">
-                          {ing.fixedAmount ? (
-                            <Lock
-                              className="size-3 shrink-0"
-                              aria-label="Feste Menge"
-                            />
-                          ) : null}
-                          <span>
-                            {displayAmount(
-                              {
-                                quantity: ing.quantity,
-                                quantifierName: ing.quantifierName,
-                                quantifierValue: ing.quantifierValue,
-                              },
-                              { fraction: ing.displayFraction },
-                            )}{" "}
-                            {ing.unitName ?? ""}
-                          </span>
-                        </span>
-                        <span className="flex-1">
-                          <IngredientLine
-                            displayName={ing.ingredientName}
-                            canonicalName={ing.canonicalIngredientName}
-                          />
-                          {ing.notes ? (
-                            <span className="text-[var(--color-muted-fg)]"> – {ing.notes}</span>
-                          ) : null}
-                          {isOptionalIngredient(ing) ? (
-                            <span className="ml-1 text-xs text-[var(--color-muted-fg)]">
-                              (optional)
-                            </span>
-                          ) : null}
-                          {ing.needsUpdate ? <FlaggedIngredientMarker /> : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {html ? (
-                    <article
-                      className="markdown text-[var(--color-fg)]"
-                      dangerouslySetInnerHTML={{ __html: html }}
-                    />
-                  ) : null}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+        <IconTooltip label="Schließen">
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon" className="size-9" aria-label="Schließen">
+              <X />
+            </Button>
+          </DialogClose>
+        </IconTooltip>
       </div>
-    </div>
-    </UpcomingUsesProvider>
+      <DialogBody className="py-6">
+        <div ref={bodyRef} />
+        {error ? (
+          <p className="text-sm text-[var(--color-muted-fg)]">{error}</p>
+        ) : !recipe ? null : (
+          <div
+            className={cn("transition-opacity", isStale && "pointer-events-none opacity-50")}
+            aria-busy={isStale || undefined}
+          >
+            <RecipeDetail
+              // Remount per recipe so the toggles pick up their new initial state.
+              key={loaded.key}
+              recipe={recipe}
+              mealPlanId={shown.mealPlanId ?? null}
+              mealDate={shown.mealDate ?? null}
+              chosenIngredientIds={chosenIngredientIds}
+              showEdit
+              // The title lives in the dialog's title bar.
+              showTitle={false}
+              className=""
+              onNeedsUpdateChanged={() => setReloadKey((k) => k + 1)}
+            />
+          </div>
+        )}
+      </DialogBody>
+    </TooltipProvider>
   );
 }
