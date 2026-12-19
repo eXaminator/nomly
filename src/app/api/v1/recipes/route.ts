@@ -22,6 +22,7 @@ export async function GET(request: Request) {
         diet: sp.get("diet"),
         update: sp.get("update"),
         fav: sp.get("fav"),
+        sort: sp.get("sort"),
       },
       me?.id,
     ),

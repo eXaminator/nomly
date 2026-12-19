@@ -25,6 +25,7 @@ type Search = {
   diet?: string;
   update?: string;
   fav?: string;
+  sort?: string;
 };
 
 export const metadata = { title: "Rezepte" };
@@ -34,12 +35,12 @@ export default async function RezeptePage({
 }: {
   searchParams: Promise<Search>;
 }) {
-  const { q, must, not, diet, update, fav } = await searchParams;
+  const { q, must, not, diet, update, fav, sort } = await searchParams;
   const me = await getCurrentUser();
   // Same key the grid uses; drives RandomizeProvider's "exit on filter change".
-  const filterKey = `${q ?? ""}|${must ?? ""}|${not ?? ""}|${diet ?? ""}|${update ?? ""}|${fav ?? ""}`;
+  const filterKey = `${q ?? ""}|${must ?? ""}|${not ?? ""}|${diet ?? ""}|${update ?? ""}|${fav ?? ""}|${sort ?? ""}`;
   const matched = listRecipes(
-    toListOptions({ q, must, not, diet, update, fav }, me?.id),
+    toListOptions({ q, must, not, diet, update, fav, sort }, me?.id),
   );
   const initialRecipes = matched.slice(0, SSR_RECIPE_COUNT);
   const totalUnfiltered = countRecipes();
@@ -87,7 +88,7 @@ export default async function RezeptePage({
           initialRecipes={initialRecipes}
           initialMatchedCount={matched.length}
           totalUnfiltered={totalUnfiltered}
-          filters={{ q, must, not, diet, update, fav }}
+          filters={{ q, must, not, diet, update, fav, sort }}
         />
       </RandomizeProvider>
     </>

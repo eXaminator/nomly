@@ -917,3 +917,131 @@ describe("needs-update reason + flagged ingredient lines", () => {
     expect(view.sections[0].ingredients.some((i) => i.needsUpdate)).toBe(false);
   });
 });
+
+describe("listRecipes sort", () => {
+  let ids: Ids;
+  beforeAll(async () => {
+    ids = await seed();
+    const { db } = await import("@/db");
+    const { mealPlan, recipe } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { addDays, todayIso } = await import("@/lib/meal-plans/dates");
+    const today = todayIso();
+    // created: Spaghetti oldest … Mystery newest. Times: Apfelkuchen 60,
+    // Tomatensuppe 25, Spaghetti 40, Mystery none.
+    const meta: Array<[number, number, number | null, number | null]> = [
+      [ids.spaghettiBolognese, 100, 10, 30],
+      [ids.tomatensuppe, 200, 5, 20],
+      [ids.apfelkuchen, 300, 60, null],
+      [ids.unknownRecipe, 400, null, null],
+    ];
+    for (const [id, createdAt, prep, cook] of meta) {
+      db.update(recipe)
+        .set({ createdAt, updatedAt: 1000 - createdAt, prepTimeMin: prep, cookTimeMin: cook })
+        .where(eq(recipe.id, id))
+        .run();
+    }
+    db.delete(mealPlan).run();
+    db.insert(mealPlan)
+      .values([
+        { recipeId: ids.tomatensuppe, date: addDays(today, -2) },
+        { recipeId: ids.apfelkuchen, date: addDays(today, -10) },
+        // Leftover days and future plans don't count as "cooked".
+        { recipeId: ids.apfelkuchen, date: addDays(today, -1), isLeftover: true },
+        { recipeId: ids.spaghettiBolognese, date: addDays(today, 3) },
+      ])
+      .run();
+  });
+
+  afterAll(async () => {
+    const { db } = await import("@/db");
+    const { mealPlan } = await import("@/db/schema");
+    db.delete(mealPlan).run();
+  });
+
+  async function titles(sort: string, query?: string) {
+    const { listRecipes } = await import("@/lib/recipes/service");
+    const { parseRecipeSort } = await import("@/lib/recipes/sort");
+    return listRecipes({ sort: parseRecipeSort(sort), query }).map((r) => r.title);
+  }
+
+  it("name descending", async () => {
+    expect(await titles("name:desc")).toEqual([
+      "Tomatensuppe",
+      "Spaghetti Bolognese",
+      "Mystery-Eintopf",
+      "Apfelkuchen",
+    ]);
+  });
+
+  it("created, both directions", async () => {
+    const newest = [
+      "Mystery-Eintopf",
+      "Apfelkuchen",
+      "Tomatensuppe",
+      "Spaghetti Bolognese",
+    ];
+    expect(await titles("created:desc")).toEqual(newest);
+    expect(await titles("created:asc")).toEqual([...newest].reverse());
+  });
+
+  it("updated descending", async () => {
+    expect(await titles("updated:desc")).toEqual([
+      "Spaghetti Bolognese",
+      "Tomatensuppe",
+      "Apfelkuchen",
+      "Mystery-Eintopf",
+    ]);
+  });
+
+  it("time keeps recipes without a time last in both directions", async () => {
+    expect(await titles("time:asc")).toEqual([
+      "Tomatensuppe",
+      "Spaghetti Bolognese",
+      "Apfelkuchen",
+      "Mystery-Eintopf",
+    ]);
+    expect(await titles("time:desc")).toEqual([
+      "Apfelkuchen",
+      "Spaghetti Bolognese",
+      "Tomatensuppe",
+      "Mystery-Eintopf",
+    ]);
+  });
+
+  it("cooked: never-cooked first ascending, most recent first descending", async () => {
+    expect(await titles("cooked:asc")).toEqual([
+      "Mystery-Eintopf",
+      "Spaghetti Bolognese",
+      "Apfelkuchen",
+      "Tomatensuppe",
+    ]);
+    expect(await titles("cooked:desc")).toEqual([
+      "Tomatensuppe",
+      "Apfelkuchen",
+      "Mystery-Eintopf",
+      "Spaghetti Bolognese",
+    ]);
+  });
+
+  it("an explicit sort applies to search results too", async () => {
+    expect(await titles("created:asc", "zutat:tomate")).toEqual([
+      "Spaghetti Bolognese",
+      "Tomatensuppe",
+    ]);
+    expect(await titles("created:desc", "zutat:tomate")).toEqual([
+      "Tomatensuppe",
+      "Spaghetti Bolognese",
+    ]);
+  });
+});
+
+describe("parseRecipeSort", () => {
+  it("falls back to the default and fills in a missing direction", async () => {
+    const { parseRecipeSort, DEFAULT_RECIPE_SORT } = await import("@/lib/recipes/sort");
+    expect(parseRecipeSort(null)).toEqual(DEFAULT_RECIPE_SORT);
+    expect(parseRecipeSort("bogus:asc")).toEqual(DEFAULT_RECIPE_SORT);
+    expect(parseRecipeSort("created")).toEqual({ key: "created", dir: "desc" });
+    expect(parseRecipeSort("time:desc")).toEqual({ key: "time", dir: "desc" });
+  });
+});
