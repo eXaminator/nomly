@@ -145,10 +145,10 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 
 **Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI `<BASE_URL>/api/auth/callback/authentik` eintragen (erledigt).
 
-### Phase 2 — Principal-Kontext und Lücken schließen
-1. `src/lib/auth/principal.ts` (ALS), `getCurrentUser()` liest den Principal.
-2. Lückenanalyse: alle `page.tsx`/RSC-Imports aus `src/lib` gegen die API abgleichen. Bekannte Lücke: iCal-Termine. Gefundene Lücken bekommen einen API-Endpunkt (z. B. `GET /api/v1/calendar-events?from&to`), damit API und MCP gleich mächtig sind.
-3. Inline-zod-Schemas aus den Routen exportieren (`…/schema.ts` neben `route.ts`).
+### Phase 2 — Principal-Kontext und Lücken schließen — umgesetzt 2026-12-20
+1. `src/lib/auth/principal.ts`: `runAsPrincipal({ userId, scopes, clientId }, fn)` auf Basis von `AsyncLocalStorage`. `getCurrentUser()` liest zuerst den Principal und erst danach die Session. Getestet wird auch, dass ein Route-Handler (Favorit) im Principal-Kontext für den richtigen Nutzer schreibt.
+2. Lückenanalyse: Alle `page.tsx` unter `(app)` und `embed` wurden gegen die API abgeglichen. Einzige echte Lücke waren die iCal-Termine im Planer. Neu ist `GET /api/v1/calendar-events?from&to`: Termine aller aktiven Feeds nach Datum, wie im Planer, und es stößt wie die Seite das Aktualisieren veralteter Feeds im Hintergrund an. Alles andere, was Seiten direkt aus `src/lib` lesen, gibt es auch über die API. `getMealDateForRecipe` (Rezeptseite mit `?meal=`) ergibt sich aus `GET /meal-plans`.
+3. Das Exportieren der Inline-zod-Schemas aus den Routen geschieht in Phase 4 pro Tool, dort, wo das Schema gebraucht wird.
 
 ### Phase 3 — MCP-Grundgerüst
 1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (Client-Plugin für die Consent-Seite), `@modelcontextprotocol/server`.
