@@ -10,7 +10,11 @@ export type CurrentUser = { id: string; name: string; email: string };
  * (API-token and embed requests carry no user).
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  const session = await getAuth().api.getSession({ headers: await headers() });
+  // Read the request headers before touching the auth config: during a static
+  // prerender (`next build`, no env) this is what marks the page dynamic
+  // instead of failing on the missing environment.
+  const requestHeaders = await headers();
+  const session = await getAuth().api.getSession({ headers: requestHeaders });
   if (!session) return null;
   const { id, name, email } = session.user;
   return { id, name, email };
