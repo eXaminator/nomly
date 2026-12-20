@@ -248,6 +248,68 @@ describe("ingredient ↔ supermarket exclusions", () => {
     });
   });
 
+  describe("bulk equipment flag / default unit", () => {
+    async function unitId(name: string): Promise<number> {
+      const { db, schema } = await loadModules();
+      const { eq } = await import("drizzle-orm");
+      const existing = db
+        .select({ id: schema.unit.id })
+        .from(schema.unit)
+        .where(eq(schema.unit.name, name))
+        .get();
+      if (existing) return existing.id;
+      return db
+        .insert(schema.unit)
+        .values({ name, dimension: "count" })
+        .returning({ id: schema.unit.id })
+        .all()[0].id;
+    }
+
+    it("sets and unsets the equipment flag on every selected article", async () => {
+      const { ingredientService } = await loadModules();
+      ingredientService.bulkUpdateIngredients([ctx.tomateId, ctx.salzId], {
+        isEquipment: true,
+      });
+      expect(ingredientService.getIngredientDetail(ctx.tomateId)!.isEquipment).toBe(true);
+      expect(ingredientService.getIngredientDetail(ctx.salzId)!.isEquipment).toBe(true);
+      ingredientService.bulkUpdateIngredients([ctx.salzId], { isEquipment: false });
+      expect(ingredientService.getIngredientDetail(ctx.tomateId)!.isEquipment).toBe(true);
+      expect(ingredientService.getIngredientDetail(ctx.salzId)!.isEquipment).toBe(false);
+    });
+
+    it("sets the default unit with its display spelling, and clears both", async () => {
+      const { ingredientService } = await loadModules();
+      const zehe = await unitId("Zehe");
+      ingredientService.bulkUpdateIngredients([ctx.tomateId, ctx.salzId], {
+        defaultUnitId: zehe,
+        defaultUnitDisplay: "clove",
+      });
+      const tomate = ingredientService.getIngredientDetail(ctx.tomateId)!;
+      expect(tomate.defaultUnitId).toBe(zehe);
+      expect(tomate.defaultUnitName).toBe("clove");
+      ingredientService.bulkUpdateIngredients([ctx.tomateId], { defaultUnitId: null });
+      const cleared = ingredientService.getIngredientDetail(ctx.tomateId)!;
+      expect(cleared.defaultUnitId).toBeNull();
+      expect(cleared.defaultUnitName).toBeNull();
+      expect(ingredientService.getIngredientDetail(ctx.salzId)!.defaultUnitId).toBe(zehe);
+    });
+
+    it("leaves the default unit alone when the patch does not mention it", async () => {
+      const { ingredientService } = await loadModules();
+      const zehe = await unitId("Zehe");
+      ingredientService.bulkUpdateIngredients([ctx.tomateId], { defaultUnitId: zehe });
+      ingredientService.bulkUpdateIngredients([ctx.tomateId], { isEquipment: true });
+      expect(ingredientService.getIngredientDetail(ctx.tomateId)!.defaultUnitId).toBe(zehe);
+    });
+
+    it("rejects an unknown unit id", async () => {
+      const { ingredientService } = await loadModules();
+      expect(() =>
+        ingredientService.bulkUpdateIngredients([ctx.tomateId], { defaultUnitId: 999999 }),
+      ).toThrow();
+    });
+  });
+
   it("both sides observe the same join rows", async () => {
     const { ingredientService, supermarketService } = await loadModules();
     // Exclude Tomate from Edeka via the ingredient side …

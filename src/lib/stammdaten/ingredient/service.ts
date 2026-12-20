@@ -825,6 +825,12 @@ export type IngredientBulkPatch = {
   dietaryClass?: "vegan" | "vegetarian" | "meat" | null;
   excludeFromShoppingList?: boolean;
   isEquipment?: boolean;
+  /** Undefined = leave alone, null = clear, number = set the canonical-name
+   *  default unit. Setting or clearing it also replaces the display spelling
+   *  with {@link defaultUnitDisplay} (null = canonical unit name). */
+  defaultUnitId?: number | null;
+  /** Unit alias spelling for {@link defaultUnitId}; only read together with it. */
+  defaultUnitDisplay?: string | null;
   /** Supermarkets to mark unavailable on every selected article. Additive and
    *  idempotent — never touches exclusions outside this set. */
   addExcludedSupermarketIds?: number[];
@@ -865,6 +871,11 @@ export function bulkUpdateIngredients(
   if (Object.prototype.hasOwnProperty.call(patch, "isEquipment")) {
     setObj.isEquipment = patch.isEquipment;
   }
+  if (Object.prototype.hasOwnProperty.call(patch, "defaultUnitId")) {
+    setObj.defaultUnitId = patch.defaultUnitId ?? null;
+    setObj.defaultUnitDisplay =
+      patch.defaultUnitId != null ? patch.defaultUnitDisplay?.trim() || null : null;
+  }
   const hasScalar = Object.keys(setObj).length > 0;
   const addSupermarketIds = Array.from(
     new Set(patch.addExcludedSupermarketIds ?? []),
@@ -889,6 +900,17 @@ export function bulkUpdateIngredients(
       .get();
     if (!exists) {
       throw new StammdatenError("Kategorie nicht gefunden.", 404);
+    }
+  }
+
+  if (patch.defaultUnitId != null) {
+    const exists = db
+      .select({ id: unitTable.id })
+      .from(unitTable)
+      .where(eq(unitTable.id, patch.defaultUnitId))
+      .get();
+    if (!exists) {
+      throw new StammdatenError("Einheit nicht gefunden.", 404);
     }
   }
 

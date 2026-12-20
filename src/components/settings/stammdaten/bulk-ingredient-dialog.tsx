@@ -18,6 +18,10 @@ import {
   type SelectSearchItem,
 } from "@/components/ui/select-search";
 import { Switch } from "@/components/ui/switch";
+import {
+  resolveUnitPick,
+  searchUnitsWithAliases,
+} from "@/components/units/unit-picker";
 
 type DietaryClass = "vegan" | "vegetarian" | "meat" | null;
 
@@ -73,6 +77,12 @@ export function BulkIngredientDialog({
   const [diet, setDiet] = React.useState<Exclude<DietaryClass, null>>("vegan");
   const [excludeMode, setExcludeMode] = React.useState<FieldMode>("keep");
   const [excludeValue, setExcludeValue] = React.useState(false);
+  const [equipmentMode, setEquipmentMode] = React.useState<FieldMode>("keep");
+  const [equipmentValue, setEquipmentValue] = React.useState(true);
+  const [unitMode, setUnitMode] = React.useState<FieldMode>("keep");
+  const [unit, setUnit] = React.useState<{ id: number; name: string } | null>(
+    null,
+  );
   const [addSupermarkets, setAddSupermarkets] = React.useState<
     SelectSearchItem[]
   >([]);
@@ -93,6 +103,10 @@ export function BulkIngredientDialog({
     setDiet("vegan");
     setExcludeMode("keep");
     setExcludeValue(false);
+    setEquipmentMode("keep");
+    setEquipmentValue(true);
+    setUnitMode("keep");
+    setUnit(null);
     setAddSupermarkets([]);
     setRemoveSupermarkets([]);
     setError(null);
@@ -125,6 +139,8 @@ export function BulkIngredientDialog({
     categoryMode !== "keep" ||
     dietMode !== "keep" ||
     excludeMode !== "keep" ||
+    equipmentMode !== "keep" ||
+    unitMode !== "keep" ||
     addSupermarkets.length > 0 ||
     removeSupermarkets.length > 0;
 
@@ -146,6 +162,16 @@ export function BulkIngredientDialog({
       else if (dietMode === "clear") patch.dietaryClass = null;
       if (excludeMode === "set") patch.excludeFromShoppingList = excludeValue;
       else if (excludeMode === "clear") patch.excludeFromShoppingList = false;
+      if (equipmentMode === "set") patch.isEquipment = equipmentValue;
+      if (unitMode === "set") {
+        if (!unit) {
+          throw new Error("Bitte eine Einheit auswählen.");
+        }
+        patch.defaultUnitId = unit.id;
+        patch.defaultUnitDisplay = unit.name;
+      } else if (unitMode === "clear") {
+        patch.defaultUnitId = null;
+      }
       if (addSupermarkets.length > 0) {
         patch.addExcludedSupermarketIds = addSupermarkets.map((s) => s.id);
       }
@@ -195,6 +221,19 @@ export function BulkIngredientDialog({
             />
           </FieldRow>
           <FieldRow
+            label="Standard-Einheit"
+            mode={unitMode}
+            onModeChange={setUnitMode}
+          >
+            <SelectSearch
+              value={unit}
+              onChange={(p) => setUnit(resolveUnitPick(p))}
+              search={searchUnitsWithAliases}
+              placeholder="Einheit wählen…"
+              disabled={unitMode !== "set"}
+            />
+          </FieldRow>
+          <FieldRow
             label="Diät-Klasse"
             mode={dietMode}
             onModeChange={setDietMode}
@@ -231,6 +270,21 @@ export function BulkIngredientDialog({
                 disabled={excludeMode !== "set"}
               />
               <span>{excludeValue ? "Ja" : "Nein"}</span>
+            </label>
+          </FieldRow>
+          <FieldRow
+            label="Ausrüstung"
+            mode={equipmentMode}
+            onModeChange={setEquipmentMode}
+            allowClear={false}
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={equipmentValue}
+                onCheckedChange={(v) => setEquipmentValue(Boolean(v))}
+                disabled={equipmentMode !== "set"}
+              />
+              <span>{equipmentValue ? "Ja" : "Nein"}</span>
             </label>
           </FieldRow>
           <div className="flex flex-col gap-3 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card)] p-3">
