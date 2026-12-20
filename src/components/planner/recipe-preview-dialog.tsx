@@ -78,7 +78,11 @@ export function RecipePreviewDialog({ preview, onIndexChange, onClose }: Props) 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : undefined)}>
       <DialogContent
-        className="sm:max-w-4xl"
+        // Pinned top instead of vertically centred: centred, the top edge (and
+        // with it the title bar and arrows) jumped with each recipe's height
+        // while stepping through the list. 7.5dvh is where a dialog at its
+        // 85dvh maximum sits centred, so tall recipes look the same as before.
+        className="sm:top-[7.5dvh] sm:max-w-4xl sm:translate-y-0"
         hideClose
         // Focus the dialog itself rather than its first button — otherwise
         // the "Vorheriges Rezept" tooltip pops open on every open.
@@ -164,7 +168,7 @@ function PreviewContent({
     function onKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof HTMLElement ? e.target : null;
       if (
         t &&
         (t.isContentEditable ||
