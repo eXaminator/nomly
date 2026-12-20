@@ -85,6 +85,11 @@ function createAuth() {
         consentPage: "/consent",
         resource: mcpResource(),
         scopes: ["openid", "profile", "email", "offline_access", ...MCP_SCOPES],
+        // Short-lived access tokens (self-contained JWTs; /api/mcp also checks
+        // the grant on every call), refresh tokens good for a month of
+        // inactivity — the better-auth defaults, pinned here on purpose.
+        accessTokenExpiresIn: 60 * 60,
+        refreshTokenExpiresIn: 30 * 24 * 60 * 60,
       }),
       cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     ],

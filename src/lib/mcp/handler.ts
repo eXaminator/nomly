@@ -1,11 +1,41 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { requireMcpAuth } from "@better-auth/mcp";
 
+import { hasActiveGrant } from "@/lib/auth/connected-apps";
 import { runAsPrincipal } from "@/lib/auth/principal";
 import { getAuth, mcpResource } from "@/lib/auth/server";
+import { logMcpRejected } from "./log";
 import { buildMcpServer } from "./server";
 
 type Handler = (request: Request) => Promise<Response>;
+
+type AuthInfo = {
+  token: string;
+  clientId: string;
+  scopes: string[];
+  expiresAt?: number;
+  resource?: URL;
+};
+
+/**
+ * 401 for a token that verified but whose grant is gone — the user
+ * disconnected the app in the settings, or the user was removed. The
+ * `resource_metadata` pointer sends the client back through authorization,
+ * exactly like for an expired token.
+ */
+function revokedResponse(resource: string): Response {
+  const url = new URL(resource);
+  const metadata = new URL(`/.well-known/oauth-protected-resource${url.pathname}`, url.origin);
+  return Response.json(
+    { error: "invalid_token", error_description: "access to nomly was revoked" },
+    {
+      status: 401,
+      headers: {
+        "WWW-Authenticate": `Bearer error="invalid_token", error_description="access to nomly was revoked", resource_metadata="${metadata}"`,
+      },
+    },
+  );
+}
 let handler: Handler | undefined;
 
 /**
@@ -26,23 +56,41 @@ export function mcpHandler(): Handler {
   );
   handler = requireMcpAuth(
     getAuth(),
-    (request, claims) => {
-      const scopes = typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
-      const clientId = String(claims.azp ?? claims.client_id ?? "");
-      const userId = typeof claims.sub === "string" ? claims.sub : "";
-      return runAsPrincipal({ userId, scopes, clientId }, () =>
-        mcp.fetch(request, {
-          authInfo: {
-            token: "",
-            clientId,
-            scopes,
-            expiresAt: typeof claims.exp === "number" ? claims.exp : undefined,
-            resource: new URL(resource),
-          },
-        }),
-      );
-    },
+    (request, claims) => serveVerified(request, claims, { resource, mcp }),
     { resource },
   );
   return handler;
+}
+
+/**
+ * Serve an MCP request whose access token has verified: turn it away if the
+ * user no longer allows the app (disconnected in the settings, or the user
+ * was removed), otherwise run it as the token's user.
+ */
+export function serveVerified(
+  request: Request,
+  claims: Record<string, unknown>,
+  deps: {
+    resource: string;
+    mcp: { fetch: (request: Request, opts: { authInfo: AuthInfo }) => Promise<Response> };
+  },
+): Promise<Response> {
+  const scopes = typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
+  const clientId = String(claims.azp ?? claims.client_id ?? "");
+  const userId = typeof claims.sub === "string" ? claims.sub : "";
+  if (!userId || !clientId || !hasActiveGrant(userId, clientId)) {
+    logMcpRejected({ userId, clientId, reason: "no active grant" });
+    return Promise.resolve(revokedResponse(deps.resource));
+  }
+  return runAsPrincipal({ userId, scopes, clientId }, () =>
+    deps.mcp.fetch(request, {
+      authInfo: {
+        token: "",
+        clientId,
+        scopes,
+        expiresAt: typeof claims.exp === "number" ? claims.exp : undefined,
+        resource: new URL(deps.resource),
+      },
+    }),
+  );
 }

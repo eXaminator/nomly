@@ -1,5 +1,5 @@
 import { ALL_SCOPES } from "./_helpers/mcp";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 /**
  * The tool registry through the real MCP SDK (protocol 2026-07-28, stateless
@@ -64,5 +64,23 @@ describe("MCP over the SDK", { timeout: 120_000 }, () => {
     const got = await rpc(["nomly:read"], "prompts/get", { name: "nomly_guide" });
     const messages = got.result?.messages as Array<{ content: { text: string } }>;
     expect(messages[0].content.text).toMatch(/^# nomly — Leitfaden/);
+  });
+
+  it("logs each tool call without its arguments or result", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      await rpc(["nomly:read"], "tools/call", {
+        name: "recipes_search",
+        arguments: { query: "geheimes Rezept" },
+      });
+      const lines = info.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("\"mcp\""));
+      expect(lines).toHaveLength(1);
+      const entry = JSON.parse(lines[0]);
+      expect(entry).toMatchObject({ mcp: "tool", tool: "recipes_search", userId: "u-sdk", clientId: "c", outcome: "ok", status: 200 });
+      expect(typeof entry.ms).toBe("number");
+      expect(lines[0]).not.toContain("geheimes");
+    } finally {
+      info.mockRestore();
+    }
   });
 });

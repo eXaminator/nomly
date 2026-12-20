@@ -9,7 +9,12 @@ import { apiEndpoints } from "@/lib/mcp/route-inventory";
  */
 
 /** Endpoints deliberately not offered over MCP, with why. */
-const NOT_OVER_MCP: Record<string, string> = {};
+const NOT_OVER_MCP: Record<string, string> = {
+  "GET /connected-apps":
+    "the OAuth grants themselves: an app connected over MCP must not see or manage which apps hold access",
+  "DELETE /connected-apps/[id]":
+    "the OAuth grants themselves: disconnecting apps is for the user in the settings, not for an app",
+};
 
 /** Prefixes of tool names, to find tool references in descriptions. */
 const TOOL_REF = /`((?:recipes?|photo|meal_plan|planner|reminders|calendar|ical|shopping|staple|masterdata|ingredient|admin)_[a-z_]+)`/g;

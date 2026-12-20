@@ -70,3 +70,9 @@ Two details worth knowing before touching it:
 
 Set `E2E_CHROMIUM_PATH` to use a Chromium already on the machine instead of the
 build Playwright wants to download.
+
+# MCP server
+
+`/api/mcp` offers every `/api/v1` endpoint as MCP tools; better-auth is the OAuth server for it (Authentik stays the login). Details, client setup and logs: `docs/mcp.md`.
+
+**Adding or changing an API route?** `tests/mcp-coverage.test.ts` fails until the endpoint is in some tool's `covers` (`src/lib/mcp/tools/*`) or in `NOT_OVER_MCP` with a reason. Tools call the route handler in-process via `callRoute` — keep behavior in the route, not in the tool. Test tools with `callTool` from `tests/_helpers/mcp.ts`.

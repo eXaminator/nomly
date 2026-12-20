@@ -1,7 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/server";
 
 import type { McpScope } from "@/lib/auth/server";
-import { toToolResult } from "./result";
+import { currentPrincipal } from "@/lib/auth/principal";
+import { logMcpCall } from "./log";
+import { toToolResult, type ToolResult } from "./result";
 import type { NomlyTool } from "./tool";
 import { adminTools } from "./tools/admin";
 import { icalTools } from "./tools/ical";
@@ -62,6 +64,22 @@ nomly is one household's cookbook, meal planner and shared shopping list. Everyt
 - Recipe and master-data updates replace the whole record: never send a partial object.
 - A tool error starts with the HTTP status and carries the reason; fix the input instead of retrying blindly.`;
 
+/** Run a tool for the current principal and log the call (without payload). */
+async function runLogged(tool: NomlyTool, args: unknown): Promise<ToolResult> {
+  const principal = currentPrincipal();
+  const who = { tool: tool.name, userId: principal?.userId ?? "", clientId: principal?.clientId ?? "" };
+  const started = performance.now();
+  try {
+    const result = await tool.run(args as never);
+    const ms = Math.round(performance.now() - started);
+    logMcpCall({ ...who, ms, outcome: result.ok ? "ok" : "error", status: result.status });
+    return toToolResult(result);
+  } catch (err) {
+    logMcpCall({ ...who, ms: Math.round(performance.now() - started), outcome: "exception" });
+    throw err;
+  }
+}
+
 /** The tools a token with these scopes is offered. */
 export function toolsForScopes(scopes: readonly string[]): NomlyTool[] {
   const granted = new Set(scopes);
@@ -96,7 +114,7 @@ export function buildMcpServer(scopes: readonly string[]): McpServer {
         inputSchema: tool.inputSchema,
         annotations: tool.annotations,
       },
-      async (args: unknown) => toToolResult(await tool.run(args as never)),
+      (args: unknown) => runLogged(tool, args),
     );
   }
   return server;

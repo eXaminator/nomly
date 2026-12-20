@@ -216,12 +216,27 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
    - Die Routen für Einträge in Standards-Gruppen ignorieren die Gruppen-ID im Pfad.
    - Die PATCH-Route für Zutaten kennt `isEquipment` nicht, nur die Anlage.
 
-### Phase 5 — Härtung und Betrieb
-- Token-Lebensdauern: Access-Token 1 h, Refresh-Token 30 Tage (Default).
-- Verbundene Clients in den Einstellungen unter „Verbundene Apps“ anzeigen und widerrufbar machen (Consent bzw. Refresh-Token löschen).
-- Logging der MCP-Aufrufe (Tool, User, Dauer, Fehler), ohne Payload.
-- `docs/mcp.md`: Client einrichten, Scopes, Authentik-Konfiguration. `AGENTS.md` ergänzen.
-- Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, die Migration läuft im Entrypoint.
+### Phase 5 — Härtung und Betrieb — umgesetzt 2026-12-20 (Deploy offen)
+1. **Token-Lebensdauern** stehen ausdrücklich in `mcp()`: Access-Token 1 h, Refresh-Token 30 Tage. Das sind die Defaults von better-auth.
+2. **Verbundene Apps** unter `/einstellungen/verbundene-apps`:
+   - Die Seite listet die Grants (`oauth_consent` + `oauth_client`) des angemeldeten Nutzers.
+   - „Trennen“ löscht Consent, Refresh-Tokens und gespeicherte Access-Tokens der App für diesen Nutzer. Das eingebaute `/oauth2/delete-consent` von better-auth hätte die Refresh-Tokens stehen lassen.
+   - Service: `src/lib/auth/connected-apps.ts`. Routen: `GET /api/v1/connected-apps` und `DELETE /api/v1/connected-apps/[id]`.
+   - Die Routen stehen bewusst in `NOT_OVER_MCP`: Eine App soll Grants nicht verwalten.
+3. **Sofortiger Widerruf:** `/api/mcp` prüft nach der Token-Prüfung bei jedem Request, ob der Grant `(sub, azp)` noch besteht (`serveVerified` in `handler.ts`). Fehlt er, weil die App getrennt oder der Nutzer gelöscht wurde, kommt ein 401 mit `invalid_token` und `resource_metadata`. Das gilt auch für ein JWT, das noch nicht abgelaufen ist.
+4. **Logging:** pro Tool-Aufruf eine JSON-Zeile `{"mcp":"tool",tool,userId,clientId,ms,outcome,status}`, abgewiesene Requests als `{"mcp":"rejected",…}`. Argumente und Ergebnisse werden nie geloggt (`src/lib/mcp/log.ts`).
+5. **Doku:**
+   - `docs/mcp.md`: Clients verbinden, Scopes, Tokens und Widerruf, Tools, Logs, Authentik, Discovery.
+   - Hinweise in `AGENTS.md` (Paritätstest bei neuen Routen) und im README.
+   - Auf der Einstellungsseite steht nicht mehr „mit letztem Login“; das Feld gibt es seit Phase 1 nicht mehr.
+6. **Tests:** `tests/mcp-connected-apps.test.ts` deckt ab:
+   - Auflisten und Trennen samt Tokens; fremde Grants bleiben unberührt.
+   - Die Routen für den angemeldeten Nutzer.
+   - Einen Widerruf trotz gültigem Token, auch nach Löschen des Nutzers.
+
+   Der Logging-Test in `tests/mcp-sdk.test.ts` prüft, dass keine Argumente in der Logzeile landen.
+7. **Offen:** Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, denn die Migrationen `0059` und `0060` laufen im Entrypoint. Danach Claude.ai und Claude Code gegen Prod verbinden (CIMD und echter Authentik-Rückweg).
+
 
 ## Verworfene Alternativen zur Nutzerübernahme
 - **Nutzer beim ersten Aufruf über das alte iron-session-Cookie korrigieren:** Das Cookie enthält `sub` und `email`, die Zuordnung wäre also möglich. Dafür müsste `email` aber nach der Migration eine Zeit lang leer sein dürfen, entgegen dem Standard-Schema. iron-session bliebe als Übergangscode im Proxy, die Session müsste über better-auth-Interna erzeugt werden, und Geräte ohne gültiges Cookie bräuchten trotzdem einen zweiten Weg.
