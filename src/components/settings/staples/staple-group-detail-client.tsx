@@ -16,6 +16,8 @@ import type {
   StapleGroupItemDetail,
 } from "@/lib/staples/groups";
 
+import { defaultAmountPatch, type AmountFields } from "./default-amount";
+
 type UnitOption = {
   id: number;
   name: string;
@@ -35,6 +37,9 @@ type RowState = {
   name: string;
   quantity: string;
   unitId: number | "";
+  /** The "1 ⟨Standard-Einheit⟩" last prefilled on picking an article; see
+   *  {@link defaultAmountPatch}. Not saved. */
+  autoAmount: AmountFields["autoAmount"];
   note: string;
 };
 
@@ -65,6 +70,7 @@ function fromDetail(item: StapleGroupItemDetail): RowState {
     name: item.ingredientName,
     quantity: item.quantity != null ? String(item.quantity) : "",
     unitId: item.unitId ?? "",
+    autoAmount: null,
     note: item.note ?? "",
   };
 }
@@ -118,6 +124,29 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
 
+  /** The row now points at `ingredientId` (null = none / new article): fill
+   *  in "1 ⟨Standard-Einheit⟩" unless the user set an amount of their own.
+   *  Applied only if the row still points at that article once the lookup
+   *  returns, so a quicker later pick wins. */
+  async function prefillDefaultAmount(key: number, ingredientId: number | null) {
+    let defaultUnitId: number | null = null;
+    if (ingredientId != null) {
+      const res = await fetch(`/api/v1/ingredients/manage/${ingredientId}`, {
+        cache: "no-store",
+      }).catch(() => null);
+      if (!res?.ok) return;
+      const detail = (await res.json()) as { defaultUnitId: number | null };
+      defaultUnitId = detail.defaultUnitId;
+    }
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.key !== key || r.pickedIngredientId !== ingredientId) return r;
+        const patch = defaultAmountPatch(r, defaultUnitId);
+        return patch ? { ...r, ...patch } : r;
+      }),
+    );
+  }
+
   function deleteRow(key: number) {
     setRows((prev) => prev.filter((r) => r.key !== key));
   }
@@ -134,6 +163,7 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
         name: "",
         quantity: "",
         unitId: "",
+        autoAmount: null,
         note: "",
       },
     ]);
@@ -491,7 +521,15 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
                 <StapleIngredientRow
                   row={row}
                   units={units}
-                  onPatch={(patch) => setRow(row.key, patch)}
+                  onPatch={(patch) => {
+                    setRow(row.key, patch);
+                    if (
+                      patch.pickedIngredientId !== undefined &&
+                      patch.pickedIngredientId !== row.pickedIngredientId
+                    ) {
+                      void prefillDefaultAmount(row.key, patch.pickedIngredientId);
+                    }
+                  }}
                   onRemove={() => deleteRow(row.key)}
                 />
               </li>

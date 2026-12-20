@@ -357,3 +357,101 @@ describe("staples groups — delete keeps live contributions", () => {
     expect(items[0].id).toBe(itemId);
   });
 });
+
+describe("staples groups — add several articles at once", () => {
+  let ctx: Ctx;
+  beforeEach(async () => {
+    ctx = await seed();
+  });
+
+  async function setDefaultUnit(ingredientId: number, unitId: number) {
+    const { db } = await import("@/db");
+    const { ingredient } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    db.update(ingredient).set({ defaultUnitId: unitId }).where(eq(ingredient.id, ingredientId)).run();
+  }
+
+  it("adds each article with 1 of its default unit, none without one", async () => {
+    const { createGroup, addIngredientsToGroup, getGroup } = await import("@/lib/staples/groups");
+    await setDefaultUnit(ctx.ingredientIds.brot, ctx.unitId);
+    const g = createGroup("Wocheneinkauf");
+    const result = addIngredientsToGroup(g.id, [
+      { ingredientId: ctx.ingredientIds.brot },
+      { ingredientId: ctx.ingredientIds.milch },
+    ]);
+    expect(result).toEqual({
+      addedIds: [ctx.ingredientIds.brot, ctx.ingredientIds.milch],
+      skippedIds: [],
+    });
+    const items = getGroup(g.id)!.items;
+    expect(items.map((i) => [i.ingredientId, i.quantity, i.unitId])).toEqual([
+      [ctx.ingredientIds.brot, 1, ctx.unitId],
+      [ctx.ingredientIds.milch, null, null],
+    ]);
+  });
+
+  it("skips articles already in the group and appends the rest at the end", async () => {
+    const { createGroup, addGroupItem, addIngredientsToGroup, getGroup } = await import(
+      "@/lib/staples/groups"
+    );
+    const g = createGroup("Wocheneinkauf");
+    addGroupItem(g.id, { ingredientId: ctx.ingredientIds.milch, quantity: 3, unitId: ctx.unitId, note: "fettarm" });
+    const result = addIngredientsToGroup(g.id, [
+      { ingredientId: ctx.ingredientIds.milch },
+      { ingredientId: ctx.ingredientIds.butter },
+      { ingredientId: ctx.ingredientIds.butter, quantity: 5, unitId: ctx.unitId },
+    ]);
+    expect(result).toEqual({
+      addedIds: [ctx.ingredientIds.butter],
+      skippedIds: [ctx.ingredientIds.milch],
+    });
+    const items = getGroup(g.id)!.items;
+    expect(items.map((i) => i.ingredientId)).toEqual([ctx.ingredientIds.milch, ctx.ingredientIds.butter]);
+    const milch = items.find((i) => i.ingredientId === ctx.ingredientIds.milch)!;
+    expect([milch.quantity, milch.note]).toEqual([3, "fettarm"]);
+  });
+
+  it("rejects an unknown group or article without adding anything", async () => {
+    const { createGroup, addIngredientsToGroup, getGroup } = await import("@/lib/staples/groups");
+    const g = createGroup("Wocheneinkauf");
+    expect(() => addIngredientsToGroup(999999, [{ ingredientId: ctx.ingredientIds.brot }])).toThrow();
+    expect(() => addIngredientsToGroup(g.id, [{ ingredientId: ctx.ingredientIds.brot }, { ingredientId: 999999 }])).toThrow();
+    expect(getGroup(g.id)!.items).toHaveLength(0);
+  });
+});
+
+describe("staples groups — add several articles with their own amounts", () => {
+  let ctx: Ctx;
+  beforeEach(async () => {
+    ctx = await seed();
+  });
+
+  it("stores a given amount, or none when both are null", async () => {
+    const { createGroup, addIngredientsToGroup, getGroup } = await import("@/lib/staples/groups");
+    const g = createGroup("Wocheneinkauf");
+    addIngredientsToGroup(g.id, [
+      { ingredientId: ctx.ingredientIds.brot, quantity: 2.5, unitId: ctx.unitId },
+      { ingredientId: ctx.ingredientIds.milch, quantity: null, unitId: null },
+    ]);
+    const items = getGroup(g.id)!.items;
+    expect(items.map((i) => [i.ingredientId, i.quantity, i.unitId])).toEqual([
+      [ctx.ingredientIds.brot, 2.5, ctx.unitId],
+      [ctx.ingredientIds.milch, null, null],
+    ]);
+  });
+
+  it("rejects half an amount or an unknown unit without adding anything", async () => {
+    const { createGroup, addIngredientsToGroup, getGroup } = await import("@/lib/staples/groups");
+    const g = createGroup("Wocheneinkauf");
+    expect(() =>
+      addIngredientsToGroup(g.id, [
+        { ingredientId: ctx.ingredientIds.brot },
+        { ingredientId: ctx.ingredientIds.milch, quantity: 2, unitId: null },
+      ]),
+    ).toThrow();
+    expect(() =>
+      addIngredientsToGroup(g.id, [{ ingredientId: ctx.ingredientIds.brot, quantity: 1, unitId: 999999 }]),
+    ).toThrow();
+    expect(getGroup(g.id)!.items).toHaveLength(0);
+  });
+});

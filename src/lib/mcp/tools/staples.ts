@@ -10,6 +10,7 @@ import {
   PATCH as updateGroupRoute,
 } from "@/app/api/v1/staple-groups/[id]/route";
 import { POST as addGroupItemRoute } from "@/app/api/v1/staple-groups/[id]/items/route";
+import { POST as addGroupItemsBulkRoute } from "@/app/api/v1/staple-groups/[id]/items/bulk/route";
 import {
   DELETE as deleteGroupItemRoute,
   PATCH as updateGroupItemRoute,
@@ -106,15 +107,31 @@ export const stapleTools = [
       "Actions:\n" +
       "- `add` (groupId, ingredientId, quantity?, unitId?, note?): an article may appear only " +
       "once per group.\n" +
+      "- `add_many` (groupId, items: [{ingredientId, quantity?, unitId?}]): add several articles at " +
+      "once; an item without quantity and unit gets 1 of the article's default unit (no preset " +
+      "amount without one). Articles already in the group are skipped. " +
+      "Returns addedIds and skippedIds.\n" +
       "- `update` (groupId, itemId, any of ingredientId, quantity, unitId, note, sortOrder).\n" +
       "- `remove` (groupId, itemId).",
     scope: "nomly:write",
     annotations: { destructiveHint: true },
     inputSchema: z.object({
-      action: z.enum(["add", "update", "remove"]),
+      action: z.enum(["add", "add_many", "update", "remove"]),
       groupId: id.describe("Staple group id."),
       itemId: id.optional().describe("Group item id, for update and remove."),
       ingredientId: id.optional().describe("Article id; required for add."),
+      items: z
+        .array(
+          z.object({
+            ingredientId: id,
+            quantity: z.number().positive().nullable().optional(),
+            unitId: id.nullable().optional(),
+          }),
+        )
+        .min(1)
+        .max(500)
+        .optional()
+        .describe("Articles with optional amounts; required for add_many."),
       quantity: z.number().positive().nullable().optional(),
       unitId: id.nullable().optional(),
       note: z.string().max(500).nullable().optional(),
@@ -122,10 +139,21 @@ export const stapleTools = [
     }),
     covers: [
       "POST /staple-groups/[id]/items",
+      "POST /staple-groups/[id]/items/bulk",
       "PATCH /staple-groups/[id]/items/[itemId]",
       "DELETE /staple-groups/[id]/items/[itemId]",
     ],
-    run: async ({ action, groupId, itemId, sortOrder, ...fields }) => {
+    run: async ({ action, groupId, itemId, sortOrder, items, ...fields }) => {
+      if (action === "add_many") {
+        if (!items?.length) return badRequest("add_many needs items");
+        return callRoute(addGroupItemsBulkRoute, {
+          method: "POST",
+          path: `/api/v1/staple-groups/${groupId}/items/bulk`,
+          params: { id: String(groupId) },
+          body: { items },
+        });
+      }
+      if (items !== undefined) return badRequest("items is only for add_many");
       if (action === "add") {
         if (fields.ingredientId == null) return badRequest("add needs ingredientId");
         if (sortOrder !== undefined) return badRequest("sortOrder is only for update");

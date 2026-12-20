@@ -44,11 +44,20 @@ function cadenceTitle(stats: IngredientPurchaseStats): string {
   );
 }
 
+/** Horizontal anchor for a label at `pct` on the bar. The label shifts by the
+ *  same share of its own width — left-aligned at 0 %, centered at 50 %,
+ *  right-aligned at 100 % — so it stays over its point and never sticks out. */
+function labelStyle(pct: number): React.CSSProperties {
+  return { left: `${pct}%`, transform: `translateX(-${pct}%)` };
+}
+
 /**
- * Compact buying-cadence readout for a list row: "Ø 7 T." plus a range bar
- * from the shortest to the longest gap with a dot at the average, on a shared
- * log scale (faint ticks at 1 Woche / 1 Monat / 3 Monate). Renders nothing
- * until an average exists (3 purchase days).
+ * Compact buying-cadence readout for a list row: a range bar from the
+ * shortest to the longest gap with a dot at the average, on a shared log
+ * scale (faint ticks at 1 Woche / 1 Monat / 3 Monate). The values sit on the
+ * chart itself — "Ø 7" above the dot, the shortest and longest gap under the
+ * ends of the span — so the column stays as narrow as the bar. Renders
+ * nothing until an average exists (3 purchase days).
  */
 export function CadenceRange({ stats }: { stats: IngredientPurchaseStats }) {
   const avg = stats.averageIntervalDays;
@@ -58,16 +67,23 @@ export function CadenceRange({ stats }: { stats: IngredientPurchaseStats }) {
   const left = scalePct(min);
   const right = scalePct(max);
   const dot = scalePct(avg);
+  // Too narrow a span for two labels under its ends: one "2–4" under its middle.
+  const splitRange = right - left >= 28;
   return (
-    <span className="flex min-w-0 items-center gap-2" title={cadenceTitle(stats)}>
-      <span className="w-[4.5rem] shrink-0 whitespace-nowrap text-xs tabular-nums">
-        Ø {formatDays(avg)} T.
-        <span className="sr-only">
-          {" "}
-          (zwischen {formatDays(min)} und {formatDays(max)} Tagen)
+    <span
+      className="relative block w-28 text-[0.6875rem] leading-none tabular-nums"
+      title={cadenceTitle(stats)}
+    >
+      <span className="sr-only">
+        Im Schnitt alle {formatDays(avg)} Tage, zwischen {formatDays(min)} und{" "}
+        {formatDays(max)} Tagen
+      </span>
+      <span aria-hidden className="relative block h-3">
+        <span className="absolute top-0 whitespace-nowrap" style={labelStyle(dot)}>
+          Ø {formatDays(avg)} T.
         </span>
       </span>
-      <span aria-hidden className="relative h-3 w-28 min-w-12 shrink">
+      <span aria-hidden className="relative my-0.5 block h-3">
         {/* baseline + scale ticks, recessive */}
         <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[var(--color-border)]" />
         {GRID_DAYS.map((d) => (
@@ -88,8 +104,24 @@ export function CadenceRange({ stats }: { stats: IngredientPurchaseStats }) {
           style={{ left: `${dot}%` }}
         />
       </span>
-      <span className="whitespace-nowrap text-xs tabular-nums text-[var(--color-muted-fg)]">
-        {formatDays(min)}–{formatDays(max)}
+      <span aria-hidden className="relative block h-3 text-[var(--color-muted-fg)]">
+        {splitRange ? (
+          <>
+            <span className="absolute top-0 whitespace-nowrap" style={labelStyle(left)}>
+              {formatDays(min)}
+            </span>
+            <span className="absolute top-0 whitespace-nowrap" style={labelStyle(right)}>
+              {formatDays(max)}
+            </span>
+          </>
+        ) : (
+          <span
+            className="absolute top-0 whitespace-nowrap"
+            style={labelStyle(Math.round(((left + right) / 2) * 100) / 100)}
+          >
+            {formatDays(min)}–{formatDays(max)}
+          </span>
+        )}
       </span>
     </span>
   );

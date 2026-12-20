@@ -1,10 +1,11 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.ts";
 import {
   ingredient,
   shoppingItemStapleSource,
   stapleGroup,
   stapleGroupItem,
+  unit,
 } from "../../db/schema.ts";
 import { cleanupOrphanShoppingItems } from "../shopping/cleanup.ts";
 
@@ -269,6 +270,122 @@ export function addGroupItem(
     .returning({ id: stapleGroupItem.id })
     .all()[0];
   return { id: inserted.id };
+}
+
+export type AddIngredientsEntry = {
+  ingredientId: number;
+  /** Preset amount; both left out = 1 of the article's default unit (no
+   *  amount without one). Otherwise both or neither, like a single item. */
+  quantity?: number | null;
+  unitId?: number | null;
+};
+
+export type AddIngredientsResult = {
+  /** Articles newly put into the group. */
+  addedIds: number[];
+  /** Articles that were already in the group — left as they are. */
+  skippedIds: number[];
+};
+
+/**
+ * Put several articles into a group at once (the article list's multi-select),
+ * each with its own amount. An entry without an amount gets "1 ⟨Standard-
+ * Einheit⟩" (or none when the article has no default unit). Articles already in
+ * the group are skipped, so their amount and note stay. New items go to the
+ * end, in the given order; a later duplicate entry for the same article is
+ * ignored.
+ */
+export function addIngredientsToGroup(
+  groupId: number,
+  entries: AddIngredientsEntry[],
+): AddIngredientsResult {
+  const group = db
+    .select({ id: stapleGroup.id })
+    .from(stapleGroup)
+    .where(eq(stapleGroup.id, groupId))
+    .get();
+  if (!group) {
+    throw new StapleGroupError("not_found", "Gruppe nicht gefunden", 404);
+  }
+  const byId = new Map<number, AddIngredientsEntry>();
+  for (const e of entries) if (!byId.has(e.ingredientId)) byId.set(e.ingredientId, e);
+  const wanted = Array.from(byId.keys());
+  if (wanted.length === 0) return { addedIds: [], skippedIds: [] };
+
+  const articles = db
+    .select({ id: ingredient.id, defaultUnitId: ingredient.defaultUnitId })
+    .from(ingredient)
+    .where(inArray(ingredient.id, wanted))
+    .all();
+  if (articles.length !== wanted.length) {
+    const have = new Set(articles.map((a) => a.id));
+    const missing = wanted.filter((i) => !have.has(i));
+    throw new StapleGroupError(
+      "not_found",
+      `Unbekannte Artikel: ${missing.join(", ")}`,
+      404,
+    );
+  }
+  const defaultUnit = new Map(articles.map((a) => [a.id, a.defaultUnitId]));
+
+  const amounts = new Map<number, { quantity: number | null; unitId: number | null }>();
+  for (const id of wanted) {
+    const e = byId.get(id)!;
+    if (e.quantity === undefined && e.unitId === undefined) {
+      const unitId = defaultUnit.get(id) ?? null;
+      amounts.set(id, { quantity: unitId != null ? 1 : null, unitId });
+    } else {
+      const amount = { quantity: e.quantity ?? null, unitId: e.unitId ?? null };
+      validateAmount(amount.quantity, amount.unitId);
+      amounts.set(id, amount);
+    }
+  }
+  const unitIds = Array.from(
+    new Set([...amounts.values()].map((a) => a.unitId).filter((u): u is number => u != null)),
+  );
+  if (unitIds.length > 0) {
+    const found = db
+      .select({ id: unit.id })
+      .from(unit)
+      .where(inArray(unit.id, unitIds))
+      .all();
+    if (found.length !== unitIds.length) {
+      throw new StapleGroupError("not_found", "Einheit nicht gefunden", 404);
+    }
+  }
+
+  return db.transaction((tx) => {
+    const present = new Set(
+      tx
+        .select({ ingredientId: stapleGroupItem.ingredientId })
+        .from(stapleGroupItem)
+        .where(eq(stapleGroupItem.groupId, groupId))
+        .all()
+        .map((r) => r.ingredientId),
+    );
+    const maxSort =
+      tx
+        .select({ max: sql<number | null>`MAX(${stapleGroupItem.sortOrder})` })
+        .from(stapleGroupItem)
+        .where(eq(stapleGroupItem.groupId, groupId))
+        .get()?.max ?? -1;
+    const addedIds = wanted.filter((i) => !present.has(i));
+    const skippedIds = wanted.filter((i) => present.has(i));
+    if (addedIds.length > 0) {
+      tx.insert(stapleGroupItem)
+        .values(
+          addedIds.map((ingredientId, i) => ({
+            groupId,
+            ingredientId,
+            ...amounts.get(ingredientId)!,
+            note: null,
+            sortOrder: maxSort + 1 + i,
+          })),
+        )
+        .run();
+    }
+    return { addedIds, skippedIds };
+  });
 }
 
 export type UpdateGroupItemInput = {
