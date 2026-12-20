@@ -5,6 +5,8 @@ import {
   updateRecipe,
 } from "@/lib/recipes/service";
 import { recipeInputSchema } from "@/lib/recipes/validate";
+import { getMealShoppingChoices } from "@/lib/shopping/items";
+import { getCurrentUser } from "@/lib/users/current";
 import {
   PhotoUrlError,
   resolvePhotoFromInput,
@@ -16,14 +18,25 @@ function parseId(raw: string): number | null {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id: rawId } = await ctx.params;
   const id = parseId(rawId);
   if (!id) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const recipe = getRecipe(id);
+  const me = await getCurrentUser();
+  const recipe = getRecipe(id, me?.id ?? null);
   if (!recipe) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // Optional meal context (`?meal=`), mirroring the recipe page: which
+  // recipe-ingredient rows that meal put on the shopping list, so the preview
+  // dialog can highlight the chosen alternative like the full view does.
+  const mealPlanId = parseId(new URL(request.url).searchParams.get("meal") ?? "");
+  if (mealPlanId != null) {
+    return NextResponse.json({
+      ...recipe,
+      chosenIngredientIds: [...getMealShoppingChoices(mealPlanId)],
+    });
+  }
   return NextResponse.json(recipe);
 }
 

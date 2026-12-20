@@ -20,7 +20,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger, TabCount } from "@/components/ui/tabs";
-import { RecipePreviewDialog } from "@/components/planner/recipe-preview-dialog";
+import {
+  RecipePreviewDialog,
+  previewFromList,
+  type RecipePreviewEntry,
+  type RecipePreviewState,
+} from "@/components/planner/recipe-preview-dialog";
 import type { ShoppingItemView } from "@/lib/shopping/items";
 import {
   groupShoppingItems,
@@ -125,7 +130,7 @@ export function ShoppingListView({
   const [addMealsOpen, setAddMealsOpen] = React.useState(false);
   const [addStaplesOpen, setAddStaplesOpen] = React.useState(false);
   const [addDueSoonOpen, setAddDueSoonOpen] = React.useState(false);
-  const [previewRecipeId, setPreviewRecipeId] = React.useState<number | null>(null);
+  const [preview, setPreview] = React.useState<RecipePreviewState | null>(null);
   // The item whose recipes are being picked for "needs update" (multi-recipe
   // items only; single-recipe items mark directly).
   const [markUpdateItem, setMarkUpdateItem] = React.useState<ShoppingItemView | null>(
@@ -600,6 +605,43 @@ export function ShoppingListView({
     [supermarkets, neededCounts, provenCounts],
   );
 
+  // Every meal behind the list, by date — the list the recipe preview steps
+  // through with ←/→. Each entry keeps its meal context, so the preview shows
+  // the alternative that meal picked, like the full recipe page does.
+  const recipePreviewEntries = React.useMemo<RecipePreviewEntry[]>(() => {
+    const byKey = new Map<string, RecipePreviewEntry>();
+    for (const item of items) {
+      for (const s of item.sources) {
+        if (s.recipeId == null) continue;
+        const key = `${s.recipeId}:${s.mealPlanId ?? "none"}`;
+        if (!byKey.has(key)) {
+          byKey.set(key, {
+            recipeId: s.recipeId,
+            mealPlanId: s.mealPlanId,
+            mealDate: s.mealDate,
+          });
+        }
+      }
+    }
+    return [...byKey.values()].sort((a, b) =>
+      (a.mealDate ?? "\uffff").localeCompare(b.mealDate ?? "\uffff"),
+    );
+  }, [items]);
+
+  const openRecipePreview = (item: ShoppingItemView, recipeId: number) => {
+    const source = item.sources.find((s) => s.recipeId === recipeId);
+    setPreview(
+      previewFromList(
+        {
+          recipeId,
+          mealPlanId: source?.mealPlanId ?? null,
+          mealDate: source?.mealDate ?? null,
+        },
+        recipePreviewEntries,
+      ),
+    );
+  };
+
   const renderRow = (item: ShoppingItemView, trailingAction?: React.ReactNode) => (
     <li
       key={item.id}
@@ -614,7 +656,7 @@ export function ShoppingListView({
       <ShoppingItemRow
         item={item}
         activeSupermarketId={supermarketId}
-        onPreviewRecipe={(id) => setPreviewRecipeId(id)}
+        onPreviewRecipe={(id) => openRecipePreview(item, id)}
         onToggle={(i) => onToggleCheck(i)}
         onCheckWithoutPurchase={(i) => onToggleCheck(i, { countAsPurchase: false })}
         onEdit={(i) => setEditingItemId(i.id)}
@@ -912,8 +954,9 @@ export function ShoppingListView({
         }}
       />
       <RecipePreviewDialog
-        recipeId={previewRecipeId}
-        onClose={() => setPreviewRecipeId(null)}
+        preview={preview}
+        onIndexChange={(index) => setPreview((p) => (p ? { ...p, index } : p))}
+        onClose={() => setPreview(null)}
       />
       <MarkRecipeUpdateDialog
         item={markUpdateItem}

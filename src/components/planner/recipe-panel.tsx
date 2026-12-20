@@ -29,7 +29,8 @@ type Props = {
   recipeUsage: Array<{ recipeId: number } & RecipeUsageStats>;
   today: string;
   /** Opens the shared recipe-preview dialog (owned by PlannerView). */
-  onPreview: (recipeId: number) => void;
+  /** `listIds`: the panel's currently shown recipes, for prev/next. */
+  onPreview: (recipeId: number, listIds: number[]) => void;
 };
 
 function daysBetween(a: string, b: string): number {
@@ -167,10 +168,12 @@ function PanelRecipeList({
   onFilterChange: (next: RecipeFilterValue) => void;
   recipeUsage: Array<{ recipeId: number } & RecipeUsageStats>;
   today: string;
-  onPreview: (recipeId: number) => void;
+  /** `listIds`: the panel's currently shown recipes, for prev/next. */
+  onPreview: (recipeId: number, listIds: number[]) => void;
 }) {
   const { recipes: filtered, loading, error } = useFilteredRecipes(filter);
   const { recipes: shown } = useRandomSample(filtered);
+  const shownIds = React.useMemo(() => shown.map((r) => r.id), [shown]);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   const usageByRecipe = React.useMemo(() => {
@@ -237,7 +240,7 @@ function PanelRecipeList({
                       recipe={recipe}
                       stats={usageByRecipe.get(recipe.id) ?? null}
                       today={today}
-                      onPreview={onPreview}
+                      onPreview={(id) => onPreview(id, shownIds)}
                     />
                   </div>
                 </div>

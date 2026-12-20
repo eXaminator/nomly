@@ -45,7 +45,12 @@ import { RecipePanel } from "./recipe-panel";
 import { useRecipeCatalog } from "./use-recipe-catalog";
 import { MealEditor } from "./meal-editor";
 import { AddMealModal } from "./add-meal-modal";
-import { RecipePreviewDialog } from "./recipe-preview-dialog";
+import {
+  RecipePreviewDialog,
+  previewFromList,
+  type RecipePreviewEntry,
+  type RecipePreviewState,
+} from "./recipe-preview-dialog";
 import {
   apiCreateMeal,
   apiDeleteMeal,
@@ -110,15 +115,12 @@ export function PlannerView({
   } | null>(null);
   // Owned at PlannerView level so both calendar meal cards and the recipe
   // panel rows can open the same dialog.
-  const [previewRecipeId, setPreviewRecipeId] = React.useState<number | null>(null);
-  // Meal-plan context tied to the open preview. Set when the preview is opened
-  // from a meal card (so the recipe knows the meal's date and can show the
-  // upcoming-ingredient-uses affordance); null when opened from the recipe
-  // sidebar where no meal context exists.
-  const [previewMealPlanId, setPreviewMealPlanId] = React.useState<number | null>(null);
-  // Date of that meal, so the preview can name concrete reminder days. Comes
-  // from the caller because a reminder may open a meal outside this range.
-  const [previewMealDate, setPreviewMealDate] = React.useState<string | null>(null);
+  // Opened from a meal card, the entries are the visible meals in calendar
+  // order (each with its meal context, so the preview knows the meal's date
+  // and shows the upcoming-ingredient-uses affordance); opened from the
+  // recipe sidebar, they are the sidebar's current (filtered) list. ←/→ in the
+  // dialog walk that list.
+  const [preview, setPreview] = React.useState<RecipePreviewState | null>(null);
   const [activeDrag, setActiveDrag] = React.useState<DragData | null>(null);
   // Default to the fly-back animation; flipped to `null` synchronously on a
   // valid drop so the overlay vanishes in place instead of animating home.
@@ -189,6 +191,19 @@ export function PlannerView({
     }
     return map;
   }, [mealPlans, dates]);
+
+  // Visible meals in on-screen order — the list the meal preview steps through.
+  const mealPreviewEntries = React.useMemo<RecipePreviewEntry[]>(
+    () =>
+      dates.flatMap((d) =>
+        (mealsByDate.get(d) ?? []).map((m) => ({
+          recipeId: m.recipe.id,
+          mealPlanId: m.id,
+          mealDate: m.date,
+        })),
+      ),
+    [dates, mealsByDate],
+  );
 
   function navigateTo(newFrom: string) {
     router.push(`/plan?from=${newFrom}`);
@@ -791,11 +806,14 @@ export function PlannerView({
                 onToggleLeftover={handleToggleLeftover}
                 onDuplicateLeftover={handleDuplicateLeftover}
                 onAddMeal={(date) => setAddingForDate(date)}
-                onPreviewRecipe={(id, mealPlanId, mealDate) => {
-                  setPreviewRecipeId(id);
-                  setPreviewMealPlanId(mealPlanId);
-                  setPreviewMealDate(mealDate);
-                }}
+                onPreviewRecipe={(id, mealPlanId, mealDate) =>
+                  setPreview(
+                    previewFromList(
+                      { recipeId: id, mealPlanId, mealDate },
+                      mealPreviewEntries,
+                    ),
+                  )
+                }
                 dropTarget={dropTarget}
                 dragSourceSize={dragSourceSize}
                 draggable={!isMobile}
@@ -812,11 +830,14 @@ export function PlannerView({
             allTags={allTags}
             recipeUsage={recipeUsage}
             today={today}
-            onPreview={(id) => {
-              setPreviewRecipeId(id);
-              setPreviewMealPlanId(null);
-              setPreviewMealDate(null);
-            }}
+            onPreview={(id, listIds) =>
+              setPreview(
+                previewFromList(
+                  { recipeId: id },
+                  listIds.map((recipeId) => ({ recipeId })),
+                ),
+              )
+            }
           />
         </div>
       </div>
@@ -841,14 +862,9 @@ export function PlannerView({
         onSelect={handleAdd}
       />
       <RecipePreviewDialog
-        recipeId={previewRecipeId}
-        mealPlanId={previewMealPlanId}
-        mealDate={previewMealDate}
-        onClose={() => {
-          setPreviewRecipeId(null);
-          setPreviewMealPlanId(null);
-          setPreviewMealDate(null);
-        }}
+        preview={preview}
+        onIndexChange={(index) => setPreview((p) => (p ? { ...p, index } : p))}
+        onClose={() => setPreview(null)}
       />
       <Dialog
         open={deleteChoice != null}
