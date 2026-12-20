@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { StaplePreviewGroup, StaplePreviewItem } from "@/lib/staples/preview";
+import { formatLastPurchasedRelative } from "@/lib/ingredients/purchase-stats-format";
 import { previewStaples as apiPreview, addStaplesToList } from "./api";
 
 type Props = {
@@ -39,6 +40,39 @@ function parseQty(raw: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * The items a group offers right now: everything, unless the group filters by
+ * buying cadence and isn't expanded — then only what is due or has too little
+ * history to tell (`unknown`).
+ */
+function visibleItems(group: StaplePreviewGroup, expanded: boolean): StaplePreviewItem[] {
+  if (!group.filterByCadence || expanded) return group.items;
+  return group.items.filter((i) => i.cadence.status !== "later");
+}
+
+function days(n: number): string {
+  return `${n} ${n === 1 ? "Tag" : "Tagen"}`;
+}
+
+/** Cadence hint under an item of a filtered group. */
+function cadenceHint(it: StaplePreviewItem): { text: string; tone: "due" | "muted" } {
+  const c = it.cadence;
+  if (c.status === "unknown") {
+    return {
+      text:
+        c.lastPurchasedAt != null
+          ? `zuletzt gekauft ${formatLastPurchasedRelative(c.lastPurchasedAt)} · noch kein Rhythmus`
+          : "noch nie gekauft",
+      tone: "muted",
+    };
+  }
+  const d = c.dueInDays ?? 0;
+  if (c.status === "later") return { text: `erst in ${days(d)} fällig`, tone: "muted" };
+  if (d < 0) return { text: `seit ${days(-d)} überfällig`, tone: "due" };
+  if (d === 0) return { text: "heute fällig", tone: "due" };
+  return { text: `in ${days(d)} fällig`, tone: "due" };
+}
+
 /** Tri-state for a group's select-all checkbox. Every item is selectable
  *  (staples have no "optional" concept). */
 function groupState(
@@ -63,6 +97,9 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
   const [submitting, setSubmitting] = React.useState(false);
   const [selection, setSelection] = React.useState<SelectionState>(new Map());
   const [quantities, setQuantities] = React.useState<QuantityState>(new Map());
+  /** Cadence-filtered groups the user expanded to "alle anzeigen". */
+  const [expanded, setExpanded] = React.useState<Set<number>>(new Set());
+  const [withinDays, setWithinDays] = React.useState<number | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -71,9 +108,11 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
     setLoading(true);
     setError(null);
     apiPreview()
-      .then((rows) => {
+      .then(({ groups: rows, withinDays: window }) => {
         if (cancelled) return;
         setGroups(rows);
+        setWithinDays(window);
+        setExpanded(new Set());
         // Start fully unchecked — the user opts in to whatever they want.
         const sel = new Map<number, Set<number>>();
         const qs = new Map<string, string>();
@@ -111,7 +150,9 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
   function toggleGroup(group: StaplePreviewGroup) {
     setSelection((prev) => {
       const next = new Map(prev);
-      const ids = group.items.map((i) => i.stapleGroupItemId);
+      const ids = visibleItems(group, expanded.has(group.stapleGroupId)).map(
+        (i) => i.stapleGroupItemId,
+      );
       const existing = next.get(group.stapleGroupId) ?? new Set();
       const allChecked = ids.length > 0 && ids.every((id) => existing.has(id));
       next.set(group.stapleGroupId, allChecked ? new Set() : new Set(ids));
@@ -125,10 +166,35 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
     for (const g of groups) {
       next.set(
         g.stapleGroupId,
-        check ? new Set(g.items.map((i) => i.stapleGroupItemId)) : new Set(),
+        check
+          ? new Set(
+              visibleItems(g, expanded.has(g.stapleGroupId)).map((i) => i.stapleGroupItemId),
+            )
+          : new Set(),
       );
     }
     setSelection(next);
+  }
+
+  /** Show all items of a filtered group, or back to the due ones only —
+   *  collapsing drops the hidden items from the selection. */
+  function toggleExpanded(group: StaplePreviewGroup) {
+    const id = group.stapleGroupId;
+    const willExpand = !expanded.has(id);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (willExpand) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (!willExpand) {
+      const keep = new Set(visibleItems(group, false).map((i) => i.stapleGroupItemId));
+      setSelection((prev) => {
+        const next = new Map(prev);
+        next.set(id, new Set([...(prev.get(id) ?? [])].filter((x) => keep.has(x))));
+        return next;
+      });
+    }
   }
 
   function setQty(groupId: number, itemId: number, value: string) {
@@ -218,6 +284,9 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
                     key={g.stapleGroupId}
                     group={g}
                     selected={selection.get(g.stapleGroupId) ?? new Set()}
+                    expanded={expanded.has(g.stapleGroupId)}
+                    withinDays={withinDays}
+                    onToggleExpanded={() => toggleExpanded(g)}
                     quantities={quantities}
                     onToggleGroup={() => toggleGroup(g)}
                     onToggleItem={(itemId) => toggleItem(g.stapleGroupId, itemId)}
@@ -249,6 +318,9 @@ export function AddStaplesDialog({ open, onClose, onAdded }: Props) {
 function GroupRow({
   group,
   selected,
+  expanded,
+  withinDays,
+  onToggleExpanded,
   quantities,
   onToggleGroup,
   onToggleItem,
@@ -256,13 +328,18 @@ function GroupRow({
 }: {
   group: StaplePreviewGroup;
   selected: Set<number>;
+  expanded: boolean;
+  withinDays: number | null;
+  onToggleExpanded: () => void;
   quantities: QuantityState;
   onToggleGroup: () => void;
   onToggleItem: (itemId: number) => void;
   onChangeQuantity: (itemId: number, value: string) => void;
 }) {
-  const state = groupState(group.items, selected);
-  const hasItems = group.items.length > 0;
+  const items = visibleItems(group, expanded);
+  const hiddenCount = group.items.length - visibleItems(group, false).length;
+  const state = groupState(items, selected);
+  const hasItems = items.length > 0;
   return (
     <li className="flex flex-col gap-1.5 px-3 py-2">
       <label
@@ -285,10 +362,27 @@ function GroupRow({
               Bereits auf der Liste
             </span>
           ) : null}
+          {group.filterByCadence ? (
+            <span
+              className="text-xs text-[var(--color-muted-fg)]"
+              title={
+                withinDays != null
+                  ? `Zeigt, was in den nächsten ${withinDays} Tagen fällig ist, und Artikel mit zu wenig Kaufhistorie.`
+                  : undefined
+              }
+            >
+              nach Kaufrhythmus
+            </span>
+          ) : null}
         </span>
       </label>
+      {group.filterByCadence && items.length === 0 ? (
+        <p className="ml-6 text-sm text-[var(--color-muted-fg)]">
+          Gerade ist nichts fällig.
+        </p>
+      ) : null}
       <ul className="ml-6 flex flex-col gap-1">
-        {group.items.map((it) => (
+        {items.map((it) => (
           <li key={it.stapleGroupItemId}>
             <label className="flex cursor-pointer items-start gap-2 text-sm">
               <input
@@ -297,13 +391,16 @@ function GroupRow({
                 onChange={() => onToggleItem(it.stapleGroupItemId)}
                 className="mt-1 size-3.5"
               />
-              <span className="flex flex-1 flex-wrap items-center gap-2">
-                <span>{it.ingredientName}</span>
-                {it.note ? (
-                  <span className="text-xs text-[var(--color-muted-fg)]">
-                    · {it.note}
-                  </span>
-                ) : null}
+              <span className="flex flex-1 flex-col">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>{it.ingredientName}</span>
+                  {it.note ? (
+                    <span className="text-xs text-[var(--color-muted-fg)]">
+                      · {it.note}
+                    </span>
+                  ) : null}
+                </span>
+                {group.filterByCadence ? <CadenceHint item={it} /> : null}
               </span>
               <span
                 className="flex shrink-0 items-center gap-1"
@@ -324,6 +421,32 @@ function GroupRow({
           </li>
         ))}
       </ul>
+      {group.filterByCadence && hiddenCount > 0 ? (
+        <button
+          type="button"
+          onClick={onToggleExpanded}
+          className="ml-6 self-start py-1 text-sm text-[var(--color-accent)] hover:underline"
+        >
+          {expanded
+            ? "Nur fällige anzeigen"
+            : `Alle anzeigen (${hiddenCount} noch nicht fällig)`}
+        </button>
+      ) : null}
     </li>
+  );
+}
+
+function CadenceHint({ item }: { item: StaplePreviewItem }) {
+  const { text, tone } = cadenceHint(item);
+  return (
+    <span
+      className={
+        tone === "due"
+          ? "text-xs text-[var(--color-accent)]"
+          : "text-xs text-[var(--color-muted-fg)]"
+      }
+    >
+      {text}
+    </span>
   );
 }

@@ -3,7 +3,6 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
-  CalendarClock,
   CalendarPlus,
   ChevronDown,
   ListPlus,
@@ -43,7 +42,6 @@ import { ShoppingDoneState } from "./shopping-done";
 import { AddItemDialog } from "./add-item-dialog";
 import { AddMealsDialog } from "./add-meals-dialog";
 import { AddStaplesDialog } from "./add-staples-dialog";
-import { AddDueSoonDialog } from "./add-due-soon-dialog";
 import { SupermarketFilter } from "./supermarket-filter";
 import { ClearListDialog } from "./clear-list-dialog";
 import { EditItemDialog } from "./edit-item-dialog";
@@ -129,7 +127,6 @@ export function ShoppingListView({
   const [addItemOpen, setAddItemOpen] = React.useState(false);
   const [addMealsOpen, setAddMealsOpen] = React.useState(false);
   const [addStaplesOpen, setAddStaplesOpen] = React.useState(false);
-  const [addDueSoonOpen, setAddDueSoonOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<RecipePreviewState | null>(null);
   // The item whose recipes are being picked for "needs update" (multi-recipe
   // items only; single-recipe items mark directly).
@@ -731,10 +728,6 @@ export function ShoppingListView({
                   <ListPlus className="mr-2 size-4" />
                   Standards…
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setAddDueSoonOpen(true)}>
-                  <CalendarClock className="mr-2 size-4" />
-                  Fällige Zutaten…
-                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setAddItemOpen(true)}>
                   <Plus className="mr-2 size-4" />
                   Artikel hinzufügen
@@ -942,14 +935,6 @@ export function ShoppingListView({
         onClose={() => setAddStaplesOpen(false)}
         onAdded={() => {
           setAddStaplesOpen(false);
-          router.refresh();
-        }}
-      />
-      <AddDueSoonDialog
-        open={addDueSoonOpen}
-        onClose={() => setAddDueSoonOpen(false)}
-        onAdded={() => {
-          setAddDueSoonOpen(false);
           router.refresh();
         }}
       />

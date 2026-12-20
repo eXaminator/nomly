@@ -13,6 +13,8 @@ type Group = {
   id: number;
   name: string;
   sortOrder: number;
+  /** Optional so groups created client-side before a refresh still fit. */
+  filterByCadence?: boolean;
   itemCount: number;
 };
 
@@ -173,6 +175,7 @@ export function StapleGroupsPageClient({ initial }: Props) {
                   <span className="font-medium">{g.name}</span>
                   <span className="text-xs text-[var(--color-muted-fg)]">
                     {g.itemCount} {g.itemCount === 1 ? "Artikel" : "Artikel"}
+                    {g.filterByCadence ? " · nach Kaufrhythmus gefiltert" : ""}
                   </span>
                 </div>
                 <ChevronRight className="size-4 text-[var(--color-muted-fg)]" />

@@ -22,40 +22,63 @@ export type IngredientPurchaseStats = {
    * {@link MIN_PURCHASES_FOR_AVERAGE} distinct purchase days exist.
    */
   averageIntervalDays: number | null;
+  /**
+   * Shortest and longest gap (days) between consecutive purchases — the span
+   * the average sits in. Null exactly when `averageIntervalDays` is.
+   */
+  minIntervalDays: number | null;
+  maxIntervalDays: number | null;
 };
 
-const EMPTY: IngredientPurchaseStats = {
+export const EMPTY_PURCHASE_STATS: IngredientPurchaseStats = {
   lastPurchasedAt: null,
   purchaseCount: 0,
   averageIntervalDays: null,
+  minIntervalDays: null,
+  maxIntervalDays: null,
 };
+const EMPTY = EMPTY_PURCHASE_STATS;
 
 /** Calendar day (UTC) an epoch-seconds timestamp falls on. */
 function dayIndex(purchasedAt: number): number {
   return Math.floor(purchasedAt / SECONDS_PER_DAY);
 }
 
-function statsFromTimestamps(sorted: number[]): IngredientPurchaseStats {
-  if (sorted.length === 0) return EMPTY;
-  // Collapse purchases that land on the same calendar day: a single shopping
-  // trip that touches an item twice (re-add + re-check) must not read as a
-  // zero-day interval and skew the cadence.
+/**
+ * Collapse purchases that land on the same calendar day to the day's latest:
+ * a single shopping trip that touches an item twice (re-add + re-check) must
+ * not read as a zero-day interval and skew the cadence. Returns ascending.
+ */
+export function distinctPurchaseDays(timestamps: number[]): number[] {
   const byDay = new Map<number, number>();
-  for (const ts of sorted) {
+  for (const ts of timestamps) {
     const day = dayIndex(ts);
     const prev = byDay.get(day);
     if (prev == null || ts > prev) byDay.set(day, ts);
   }
-  const distinct = Array.from(byDay.values()).sort((a, b) => a - b);
+  return Array.from(byDay.values()).sort((a, b) => a - b);
+}
+
+function statsFromTimestamps(sorted: number[]): IngredientPurchaseStats {
+  if (sorted.length === 0) return EMPTY;
+  const distinct = distinctPurchaseDays(sorted);
   const purchaseCount = distinct.length;
   const lastPurchasedAt = distinct[purchaseCount - 1];
-  let averageIntervalDays: number | null = null;
-  if (purchaseCount >= MIN_PURCHASES_FOR_AVERAGE) {
-    const spanSeconds = lastPurchasedAt - distinct[0];
-    averageIntervalDays =
-      spanSeconds / SECONDS_PER_DAY / (purchaseCount - 1);
+  if (purchaseCount < MIN_PURCHASES_FOR_AVERAGE) {
+    return { ...EMPTY, lastPurchasedAt, purchaseCount };
   }
-  return { lastPurchasedAt, purchaseCount, averageIntervalDays };
+  const gaps: number[] = [];
+  for (let i = 1; i < purchaseCount; i++) {
+    gaps.push((distinct[i] - distinct[i - 1]) / SECONDS_PER_DAY);
+  }
+  return {
+    lastPurchasedAt,
+    purchaseCount,
+    averageIntervalDays:
+      (lastPurchasedAt - distinct[0]) / SECONDS_PER_DAY / (purchaseCount - 1),
+    minIntervalDays: Math.min(...gaps),
+    maxIntervalDays: Math.max(...gaps),
+  };
 }
 
 /**

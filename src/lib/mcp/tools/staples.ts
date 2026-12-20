@@ -7,7 +7,7 @@ import {
 import {
   DELETE as deleteGroupRoute,
   GET as getGroupRoute,
-  PATCH as renameGroupRoute,
+  PATCH as updateGroupRoute,
 } from "@/app/api/v1/staple-groups/[id]/route";
 import { POST as addGroupItemRoute } from "@/app/api/v1/staple-groups/[id]/items/route";
 import {
@@ -55,7 +55,11 @@ export const stapleTools = [
     description:
       `${STAPLES} Actions:\n` +
       "- `create` (name): new empty group; names are unique.\n" +
-      "- `rename` (id, name).\n" +
+      "- `update` (id, name and/or filterByCadence): rename the group or change its settings. " +
+      "`filterByCadence: true` makes adding the group to the shopping list offer only the " +
+      "articles due by their buying cadence (plus those with too little purchase history to " +
+      "tell); the others stay available behind \"alle anzeigen\".\n" +
+      "- `rename` (id, name): same as `update` with a name.\n" +
       "- `delete` (id): delete the group and its items; its contributions leave the shopping " +
       "list (items with nothing else left disappear).\n" +
       "- `reorder` (order): all group ids in the new display order.\n" +
@@ -63,9 +67,13 @@ export const stapleTools = [
     scope: "nomly:write",
     annotations: { destructiveHint: true },
     inputSchema: z.object({
-      action: z.enum(["create", "rename", "delete", "reorder"]),
-      id: id.optional().describe("For rename and delete."),
-      name: groupName.optional().describe("For create and rename."),
+      action: z.enum(["create", "update", "rename", "delete", "reorder"]),
+      id: id.optional().describe("For update, rename and delete."),
+      name: groupName.optional().describe("For create, update and rename."),
+      filterByCadence: z
+        .boolean()
+        .optional()
+        .describe("For update: offer only due articles when adding the group."),
       order: z.array(id).min(1).optional().describe("For reorder: group ids in display order."),
     }),
     covers: ["POST /staple-groups", "PATCH /staple-groups/[id]", "DELETE /staple-groups/[id]"],
@@ -79,8 +87,14 @@ export const stapleTools = [
       if (a.id == null) return badRequest(`${a.action} needs id`);
       const call = { path: `/api/v1/staple-groups/${a.id}`, params: { id: String(a.id) } };
       if (a.action === "delete") return callRoute(deleteGroupRoute, { method: "DELETE", ...call });
-      if (a.name == null) return badRequest("rename needs name");
-      return callRoute(renameGroupRoute, { method: "PATCH", ...call, body: { name: a.name } });
+      if (a.name == null && a.filterByCadence == null) {
+        return badRequest(`${a.action} needs name${a.action === "update" ? " or filterByCadence" : ""}`);
+      }
+      return callRoute(updateGroupRoute, {
+        method: "PATCH",
+        ...call,
+        body: { name: a.name, filterByCadence: a.filterByCadence },
+      });
     },
   }),
   defineTool({

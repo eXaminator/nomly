@@ -1,0 +1,1 @@
+ALTER TABLE `staple_group` ADD `filter_by_cadence` integer DEFAULT false NOT NULL;

@@ -6,7 +6,6 @@ import type {
 } from "@/lib/shopping/items";
 import type { PreviewMeal } from "@/lib/shopping/preview";
 import type { StaplePreviewGroup } from "@/lib/staples/preview";
-import type { DueSoonPreview } from "@/lib/shopping/due-soon";
 import type { SimilarIngredient } from "@/lib/ingredients/similar";
 import type { ReplaceRecipeMode } from "@/lib/shopping/replace";
 
@@ -62,36 +61,12 @@ export async function clearListSelective(input: {
   };
 }
 
-export async function previewDueSoon(): Promise<DueSoonPreview> {
-  const res = await fetch("/api/v1/shopping/preview-due-soon", {
-    cache: "no-store",
-  });
-  return (await jsonOrThrow(res)) as DueSoonPreview;
-}
-
-export async function addDueSoonToList(ingredientIds: number[]): Promise<{
-  itemsCreated: number;
-  itemsIncremented: number;
-  itemsReactivated: number;
-  affectedItemIds: number[];
+export async function previewStaples(): Promise<{
+  withinDays: number;
+  groups: StaplePreviewGroup[];
 }> {
-  const res = await fetch("/api/v1/shopping/add-due-soon", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ingredientIds }),
-  });
-  return (await jsonOrThrow(res)) as {
-    itemsCreated: number;
-    itemsIncremented: number;
-    itemsReactivated: number;
-    affectedItemIds: number[];
-  };
-}
-
-export async function previewStaples(): Promise<StaplePreviewGroup[]> {
   const res = await fetch("/api/v1/shopping/preview-staples", { cache: "no-store" });
-  const data = (await jsonOrThrow(res)) as { groups: StaplePreviewGroup[] };
-  return data.groups;
+  return (await jsonOrThrow(res)) as { withinDays: number; groups: StaplePreviewGroup[] };
 }
 
 export async function addStaplesToList(

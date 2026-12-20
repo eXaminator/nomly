@@ -13,6 +13,7 @@ import {
   unit as unitTable,
 } from "../../../db/schema.ts";
 import {
+  EMPTY_PURCHASE_STATS,
   loadPurchaseStats,
   type IngredientPurchaseStats,
 } from "../../ingredients/purchase-stats.ts";
@@ -442,7 +443,7 @@ function listIngredientsByIds(ids: number[]): IngredientListItem[] {
 }
 
 function emptyPurchaseStats(): IngredientPurchaseStats {
-  return { lastPurchasedAt: null, purchaseCount: 0, averageIntervalDays: null };
+  return { ...EMPTY_PURCHASE_STATS };
 }
 
 function validateInput(

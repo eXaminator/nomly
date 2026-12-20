@@ -512,7 +512,11 @@ export const shoppingTools = [
       "(`mealPlanId`, `recipeIngredientId`, scaled qty, optional/alternative flags, " +
       "`alreadyOnList`). Optional lines and alternatives are normally left out by the user.\n" +
       '- `staples`: every staple group ("Standards", recurring article lists such as ' +
-      '"Grundbedarf") with its items (`stapleGroupItemId`, preset amount, `alreadyOnList`).\n' +
+      '"Grundbedarf") with its items (`stapleGroupItemId`, preset amount, `alreadyOnList`). ' +
+      "Each item has a `cadence` (`status`: `due` within the planner's visible days or " +
+      "overdue, `later`, or `unknown` = fewer than 3 purchase days; plus last purchase and " +
+      "average gap). For groups with `filterByCadence` the user is offered only `due` and " +
+      "`unknown` items by default.\n" +
       "- `due-soon`: articles whose predicted next purchase falls within the planner's visible " +
       "days or is overdue, based on the recorded purchase cadence (average interval between " +
       "past check-offs; needs at least 3 purchases).",

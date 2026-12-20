@@ -91,7 +91,7 @@ describe("staple selection add", () => {
 
   it("previews every group with its items and an alreadyOnList flag", async () => {
     const { previewStapleGroups } = await import("@/lib/staples/preview");
-    const groups = previewStapleGroups();
+    const groups = previewStapleGroups(7);
     expect(groups).toHaveLength(1);
     expect(groups[0].name).toBe("Wocheneinkauf");
     expect(groups[0].alreadyOnList).toBe(false);
@@ -140,6 +140,81 @@ describe("staple selection add", () => {
       { stapleGroupId: ctx.groupId, items: [{ stapleGroupItemId: ctx.milchItemId }] },
     ]);
 
-    expect(previewStapleGroups()[0].alreadyOnList).toBe(true);
+    expect(previewStapleGroups(7)[0].alreadyOnList).toBe(true);
+  });
+});
+
+describe("staple preview by buying cadence", () => {
+  const DAY = 24 * 60 * 60;
+  const now = 1_800_000_000;
+
+  async function buy(ingredientName: string, daysAgo: number[]) {
+    const { db } = await import("@/db");
+    const s = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const ing = db
+      .select({ id: s.ingredient.id })
+      .from(s.ingredient)
+      .where(eq(s.ingredient.name, ingredientName))
+      .get()!;
+    for (const d of daysAgo) {
+      db.insert(s.ingredientPurchase)
+        .values({ ingredientId: ing.id, purchasedAt: now - d * DAY })
+        .run();
+    }
+  }
+
+  beforeEach(async () => {
+    await seed();
+  });
+
+  it("marks items due, later or unknown and carries the group's filter flag", async () => {
+    const { previewStapleGroups } = await import("@/lib/staples/preview");
+    const { listGroups, updateGroup } = await import("@/lib/staples/groups");
+    // Brot: every 7 days, last 6 days ago → due in 1 day (within 3).
+    await buy("Brot", [20, 13, 6]);
+    // Milch: every 30 days, last 2 days ago → due in 28 days (later).
+    await buy("Milch", [62, 32, 2]);
+
+    const [g0] = previewStapleGroups(3, now);
+    expect(g0.filterByCadence).toBe(false);
+    const byName = new Map(g0.items.map((i) => [i.ingredientName, i.cadence]));
+    expect(byName.get("Brot")).toMatchObject({ status: "due", dueInDays: 1 });
+    expect(byName.get("Milch")).toMatchObject({ status: "later", dueInDays: 28 });
+
+    updateGroup(listGroups()[0].id, { filterByCadence: true });
+    expect(previewStapleGroups(3, now)[0].filterByCadence).toBe(true);
+    // A wider window makes Milch due as well.
+    expect(
+      previewStapleGroups(30, now)[0].items.find((i) => i.ingredientName === "Milch")!
+        .cadence.status,
+    ).toBe("due");
+  });
+
+  it("reports too little history as unknown, with the last purchase", async () => {
+    const { previewStapleGroups } = await import("@/lib/staples/preview");
+    await buy("Milch", [10, 4]);
+    const items = previewStapleGroups(3, now)[0].items;
+    expect(items.find((i) => i.ingredientName === "Milch")!.cadence).toEqual({
+      status: "unknown",
+      lastPurchasedAt: now - 4 * DAY,
+      averageIntervalDays: null,
+      dueInDays: null,
+    });
+    expect(items.find((i) => i.ingredientName === "Brot")!.cadence).toEqual({
+      status: "unknown",
+      lastPurchasedAt: null,
+      averageIntervalDays: null,
+      dueInDays: null,
+    });
+  });
+
+  it("updateGroup changes the flag without touching the name", async () => {
+    const { getGroup, listGroups, updateGroup } = await import("@/lib/staples/groups");
+    const id = listGroups()[0].id;
+    updateGroup(id, { filterByCadence: true });
+    expect(getGroup(id)).toMatchObject({ name: "Wocheneinkauf", filterByCadence: true });
+    updateGroup(id, { name: "Grundbedarf" });
+    expect(getGroup(id)).toMatchObject({ name: "Grundbedarf", filterByCadence: true });
   });
 });

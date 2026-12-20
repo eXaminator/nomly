@@ -3,14 +3,20 @@ import { z } from "zod";
 import {
   deleteGroup,
   getGroup,
-  renameGroup,
   StapleGroupError,
+  updateGroup,
 } from "@/lib/staples/groups";
 import { publishShoppingChanged } from "@/lib/shopping/realtime";
 
-const patchSchema = z.object({
-  name: z.string().min(1).max(120),
-});
+const patchSchema = z
+  .object({
+    name: z.string().min(1).max(120).optional(),
+    /** Offer only due articles when adding this list (buying cadence). */
+    filterByCadence: z.boolean().optional(),
+  })
+  .refine((b) => b.name !== undefined || b.filterByCadence !== undefined, {
+    message: "nothing to update",
+  });
 
 function parseId(raw: string): number | null {
   const n = Number(raw);
@@ -42,7 +48,7 @@ export async function PATCH(
     return NextResponse.json({ error: "validation" }, { status: 400 });
   }
   try {
-    renameGroup(id, parsed.data.name);
+    updateGroup(id, parsed.data);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorToResponse(e);

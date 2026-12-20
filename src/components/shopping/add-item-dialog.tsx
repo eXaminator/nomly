@@ -39,6 +39,12 @@ async function searchUnits(query: string): Promise<ComboboxItem[]> {
   return data.items.map((u) => ({ id: u.id, name: u.name }));
 }
 
+function articleDefaultUnit(hit: AutocompleteHit | null): ComboboxItem | null {
+  return hit?.defaultUnitId != null && hit.defaultUnitName
+    ? { id: hit.defaultUnitId, name: hit.defaultUnitName }
+    : null;
+}
+
 export function AddItemDialog({ open, onClose, onAdded }: Props) {
   const [query, setQuery] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -50,11 +56,15 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
     null,
   );
   const [hits, setHits] = React.useState<AutocompleteHit[]>([]);
+  // The suggestion the user picked; cleared as soon as the name is edited.
+  const [selected, setSelected] = React.useState<AutocompleteHit | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
   // Whether the suggestion popover is open (anchored under the name field).
   const [suggestOpen, setSuggestOpen] = React.useState(false);
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const quantityRef = React.useRef<HTMLInputElement>(null);
   // The dialog's `react-remove-scroll` kills touch/wheel scrolling on this
   // portaled suggestion list; let it scroll natively again (mirrors
   // select-search). Callback ref so the listeners attach when the list mounts.
@@ -69,6 +79,7 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
       setUnit(null);
       setUnitTouched(false);
       setHits([]);
+      setSelected(null);
       setError(null);
       setCreateOpen(false);
       setSuggestOpen(false);
@@ -118,22 +129,31 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
     return () => clearTimeout(handle);
   }, [query, open]);
 
-  // The unit field defaults (during render, no effect) to the top hit's
-  // article default until the user touches it, falling back to "Stück".
-  const topHitDefault: ComboboxItem | null =
-    hits[0]?.defaultUnitId != null && hits[0].defaultUnitName
-      ? { id: hits[0].defaultUnitId, name: hits[0].defaultUnitName }
-      : null;
-  const displayedUnit = unitTouched ? unit : (topHitDefault ?? stueckFallback);
+  // The article an add would use: the picked suggestion, else the top hit.
+  const target: AutocompleteHit | null = selected ?? hits[0] ?? null;
+  // The unit field defaults (during render, no effect) to that article's
+  // default until the user touches it, falling back to "Stück".
+  const displayedUnit = unitTouched
+    ? unit
+    : (articleDefaultUnit(target) ?? stueckFallback);
 
   /** The unit to persist when adding `hit`: the user's manual choice wins,
    *  otherwise the article's own default (or the Stück fallback). */
   function effectiveUnitFor(hit: AutocompleteHit | null): ComboboxItem | null {
     if (unitTouched) return unit;
-    if (hit?.defaultUnitId != null && hit.defaultUnitName) {
-      return { id: hit.defaultUnitId, name: hit.defaultUnitName };
-    }
-    return stueckFallback;
+    return articleDefaultUnit(hit) ?? stueckFallback;
+  }
+
+  /** Picking a suggestion selects the article (the button adds it): the name
+   *  becomes the article's, the unit switches to its default unit where it has
+   *  one, and focus moves on to the amount. */
+  function selectHit(hit: AutocompleteHit) {
+    setSelected(hit);
+    setQuery(hit.name);
+    setSuggestOpen(false);
+    if (articleDefaultUnit(hit) != null) setUnitTouched(false);
+    quantityRef.current?.focus();
+    quantityRef.current?.select();
   }
 
   async function pickExisting(hit: AutocompleteHit) {
@@ -151,6 +171,14 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
       setError(e instanceof Error ? e.message : "Fehler");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function submit() {
+    if (target != null) {
+      void pickExisting(target);
+    } else {
+      openCreateDialog();
     }
   }
 
@@ -182,41 +210,23 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v && !busy ? onClose() : undefined)}>
-      <DialogContent>
+      <DialogContent
+        // Radix focuses the first tabbable element on open; adding starts
+        // with the name, so focus that instead.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          nameRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Artikel hinzufügen</DialogTitle>
           <DialogDescription>
-            Tipp den Namen — bestehende Artikel werden vorgeschlagen. Findet
-            sich nichts, legst du einen neuen Artikel an.
+            Tipp den Namen und wähl einen vorgeschlagenen Artikel — die Einheit
+            wechselt auf seine Standard-Einheit. Findet sich nichts, legst du
+            einen neuen Artikel an.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
-          {/* Menge + Einheit first, then the name: picking a suggestion adds
-              the article right away, so the amount has to be set before. The
-              unit takes the remaining width so long names stay legible. */}
-          <div className="flex items-end gap-3">
-            <div className="flex w-20 shrink-0 flex-col gap-2">
-              <Label htmlFor="add-quantity">Menge</Label>
-              <Input
-                id="add-quantity"
-                type="text"
-                inputMode="decimal"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                placeholder="1"
-              />
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <Label>Einheit</Label>
-              <UnitSelect
-                value={displayedUnit}
-                onChange={(u) => {
-                  setUnit(u);
-                  setUnitTouched(true);
-                }}
-              />
-            </div>
-          </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="add-name">Name</Label>
             <Popover.Root
@@ -226,10 +236,11 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
               <Popover.Anchor asChild>
                 <Input
                   id="add-name"
-                  autoFocus
+                  ref={nameRef}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
+                    setSelected(null);
                     setSuggestOpen(true);
                   }}
                   onFocus={() => setSuggestOpen(true)}
@@ -237,11 +248,7 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      if (hits.length === 0) {
-                        openCreateDialog();
-                      } else {
-                        void pickExisting(hits[0]);
-                      }
+                      submit();
                     }
                   }}
                 />
@@ -265,11 +272,11 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
                           <button
                             type="button"
                             // onMouseDown (fires before the input's blur) +
-                            // preventDefault keeps focus in the input so the
-                            // tap registers without closing the popover first.
+                            // preventDefault keeps the tap from closing the
+                            // popover before it registers.
                             onMouseDown={(e) => {
                               e.preventDefault();
-                              void pickExisting(h);
+                              selectHit(h);
                             }}
                             disabled={busy}
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--color-muted)] focus-visible:outline-none focus-visible:bg-[var(--color-muted)]"
@@ -305,6 +312,37 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
               </Popover.Portal>
             </Popover.Root>
           </div>
+          {/* The unit takes the remaining width so long names stay legible. */}
+          <div className="flex items-end gap-3">
+            <div className="flex w-20 shrink-0 flex-col gap-2">
+              <Label htmlFor="add-quantity">Menge</Label>
+              <Input
+                id="add-quantity"
+                ref={quantityRef}
+                type="text"
+                inputMode="decimal"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && query.trim().length > 0) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+                placeholder="1"
+              />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Label>Einheit</Label>
+              <UnitSelect
+                value={displayedUnit}
+                onChange={(u) => {
+                  setUnit(u);
+                  setUnitTouched(true);
+                }}
+              />
+            </div>
+          </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="add-note">Kommentar (optional)</Label>
             <Input
@@ -323,16 +361,10 @@ export function AddItemDialog({ open, onClose, onAdded }: Props) {
             Abbrechen
           </Button>
           <Button
-            onClick={() => {
-              if (hits.length > 0) {
-                void pickExisting(hits[0]);
-              } else {
-                openCreateDialog();
-              }
-            }}
+            onClick={submit}
             disabled={busy || query.trim().length === 0}
           >
-            {busy ? "Speichert…" : hits.length > 0 ? "Hinzufügen" : "Neu anlegen…"}
+            {busy ? "Speichert…" : target != null ? "Hinzufügen" : "Neu anlegen…"}
           </Button>
         </DialogFooter>
       </DialogContent>

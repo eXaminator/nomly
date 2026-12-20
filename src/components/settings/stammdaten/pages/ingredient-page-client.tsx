@@ -14,7 +14,8 @@ import {
   type IngredientItem,
 } from "../edit-forms/ingredient-form";
 import { ListShell, type ColumnDef } from "../list-shell";
-import { formatPurchaseStatsShort } from "@/lib/ingredients/purchase-stats-format";
+import { formatLastPurchasedRelative } from "@/lib/ingredients/purchase-stats-format";
+import { CadenceRange } from "@/components/ingredients/purchase-cadence";
 
 type DietFilter = "all" | "vegan" | "vegetarian" | "meat" | "unknown";
 
@@ -118,6 +119,15 @@ const columns: ColumnDef<IngredientItem>[] = [
     sortValue: (item) => item.defaultCategoryName,
   },
   {
+    key: "cadence",
+    header: "Kaufrhythmus",
+    // Early in the row: the table scrolls sideways on narrower screens.
+    // Average gap between purchases with its span (shortest → longest); empty
+    // until three purchase days exist, so the phone card skips the line.
+    cell: (item) => <CadenceRange stats={item.purchaseStats} />,
+    sortValue: (item) => item.purchaseStats.averageIntervalDays,
+  },
+  {
     key: "diet",
     header: "Diät",
     cell: (item) =>
@@ -182,9 +192,11 @@ const columns: ColumnDef<IngredientItem>[] = [
   {
     key: "purchase",
     hideOnMobile: true,
-    header: "Einkauf",
+    header: "Zuletzt gekauft",
     cell: (item) => {
-      const text = formatPurchaseStatsShort(item.purchaseStats);
+      // Only the last purchase — the cadence has its own column.
+      const last = item.purchaseStats.lastPurchasedAt;
+      const text = last != null ? formatLastPurchasedRelative(last) : null;
       return text ? (
         <span className="text-[var(--color-muted-fg)]">{text}</span>
       ) : (
