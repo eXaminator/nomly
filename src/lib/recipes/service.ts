@@ -491,7 +491,7 @@ export function deleteRecipe(id: number): boolean {
 
 export function getRecipe(
   id: number,
-  currentUserId?: number | null,
+  currentUserId?: string | null,
 ): RecipeView | null {
   const head = db.select().from(recipe).where(eq(recipe.id, id)).get();
   if (!head) return null;
@@ -807,10 +807,10 @@ export type ListRecipesOptions = {
   /** When true, keep only recipes flagged `needs_update`. */
   needsUpdate?: boolean;
   /** When set, keep only recipes this user has favorited. */
-  favoriteOfUserId?: number;
+  favoriteOfUserId?: string;
   /** When set, each returned item's `isFavorite` reflects this user's
    *  favorites. */
-  currentUserId?: number;
+  currentUserId?: string;
   /** List order. With the default (name A–Z) an active search query ranks by
    *  relevance first; any other sort wins over relevance. */
   sort?: RecipeSort;

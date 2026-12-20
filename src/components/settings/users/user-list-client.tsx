@@ -5,25 +5,18 @@ import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-type UserItem = { id: number; name: string; lastLoginAt: number };
-
-function formatLastLogin(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString("de-DE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
+type UserItem = { id: string; name: string };
 
 /**
- * Settings list of household users (auto-created from OIDC logins). Shows name +
- * last login and lets you remove a user — which cascades their favorites. The
+ * Settings list of household users (auto-created from Authentik logins). Shows
+ * the name and lets you remove a user — which cascades their favorites. The
  * row drops out optimistically; the server view re-renders on refresh.
  */
 export function UserListClient({ initialUsers }: { initialUsers: UserItem[] }) {
   const router = useRouter();
   const [users, setUsers] = React.useState(initialUsers);
-  const [confirmId, setConfirmId] = React.useState<number | null>(null);
-  const [busyId, setBusyId] = React.useState<number | null>(null);
+  const [confirmId, setConfirmId] = React.useState<string | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   // Re-sync when the server view re-renders with a fresh list (adjusting state
   // during render rather than in an effect avoids a stale extra render).
@@ -33,12 +26,12 @@ export function UserListClient({ initialUsers }: { initialUsers: UserItem[] }) {
     setUsers(initialUsers);
   }
 
-  async function remove(id: number) {
+  async function remove(id: string) {
     setBusyId(id);
     const prev = users;
     setUsers((u) => u.filter((x) => x.id !== id));
     try {
-      const res = await fetch(`/api/v1/users/${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/users/${encodeURIComponent(id)}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`${res.status}`);
       router.refresh();
     } catch {
@@ -63,9 +56,6 @@ export function UserListClient({ initialUsers }: { initialUsers: UserItem[] }) {
         <li key={u.id} className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
             <div className="truncate font-medium text-[var(--color-fg)]">{u.name}</div>
-            <div className="text-xs text-[var(--color-muted-fg)]">
-              Zuletzt angemeldet: {formatLastLogin(u.lastLoginAt)}
-            </div>
           </div>
           {confirmId === u.id ? (
             <div className="flex shrink-0 gap-2">

@@ -5,7 +5,7 @@ import { Heart } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useUrlString } from "@/lib/url-state";
 
-export type FavoriteUserOption = { id: number; name: string };
+export type FavoriteUserOption = { id: string; name: string };
 
 /**
  * Recipe-list favorites filter: a "★ Favoriten" toggle plus a user dropdown.
@@ -18,13 +18,13 @@ export function FavoritesFilter({
   currentUserId,
 }: {
   users: FavoriteUserOption[];
-  currentUserId: number | null;
+  currentUserId: string | null;
 }) {
   const [fav, setFav] = useUrlString<string>("fav", "");
   const active = fav !== "";
   const fallback = currentUserId ?? users[0]?.id ?? null;
-  const [selected, setSelected] = React.useState<number | null>(
-    active ? Number(fav) : fallback,
+  const [selected, setSelected] = React.useState<string | null>(
+    active ? fav : fallback,
   );
 
   // Keep the dropdown in sync when the URL changes to a concrete user (back
@@ -32,7 +32,7 @@ export function FavoritesFilter({
   const [prevFav, setPrevFav] = React.useState(fav);
   if (fav !== prevFav) {
     setPrevFav(fav);
-    if (active) setSelected(Number(fav));
+    if (active) setSelected(fav);
   }
 
   if (users.length === 0) return null;
@@ -61,9 +61,9 @@ export function FavoritesFilter({
         aria-label="Favoriten von"
         value={selected ?? ""}
         onChange={(e) => {
-          const id = Number(e.target.value);
+          const id = e.target.value;
           setSelected(id);
-          if (active) setFav(String(id));
+          if (active) setFav(id);
         }}
         className="border-l border-[var(--color-border)] bg-[var(--color-card)] px-2 py-1 pointer-coarse:py-2 text-xs text-[var(--color-fg)] focus:outline-none"
       >

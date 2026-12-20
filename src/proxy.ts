@@ -1,9 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getIronSession } from "iron-session";
-import { sessionOptions, isSessionLive, type SessionData } from "@/lib/session";
+import { getAuth } from "@/lib/auth/server";
 import { extractBearer, verifyBearer, type TokenScope } from "@/lib/bearer";
 import { isTopLevelNavigation } from "@/lib/request-kind";
-import { renewSessionIfStale } from "@/lib/session-renewal";
 import {
   EMBED_COOKIE_NAME,
   embedCookieOptions,
@@ -15,6 +13,9 @@ import {
 
 const BYPASS_PREFIXES = ["/api/auth/", "/api/health", "/_next/", "/favicon"];
 const BYPASS_EXACT = new Set([
+  // Login start and logout — they must work without a session.
+  "/login",
+  "/logout",
   "/manifest.webmanifest",
   "/robots.txt",
   "/sw.js",
@@ -66,19 +67,16 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isBypassed(pathname)) return NextResponse.next();
 
-  // Path 1: live OIDC session cookie → full access.
-  const res = NextResponse.next();
-  const session = await getIronSession<Partial<SessionData>>(
-    request,
-    res,
-    sessionOptions(),
-  );
-  if (isSessionLive(session)) {
-    // Spend the refresh token once the session goes stale so an actively used
-    // session never ages out from under the user. Best-effort: a failed
-    // renewal leaves the (still live) session untouched.
-    if (await renewSessionIfStale(session)) {
-      await session.save();
+  // Path 1: live better-auth session cookie → full access. A lookup that
+  // extends the session (sliding expiry) re-issues the cookie; pass it on.
+  const { headers: sessionHeaders, response: session } = await getAuth().api.getSession({
+    headers: request.headers,
+    returnHeaders: true,
+  });
+  if (session) {
+    const res = NextResponse.next();
+    for (const cookie of sessionHeaders.getSetCookie()) {
+      res.headers.append("set-cookie", cookie);
     }
     return allow(res);
   }
@@ -139,7 +137,7 @@ export async function proxy(request: NextRequest) {
     res.headers.set("x-nomly-reauth", "1");
     return res;
   }
-  const loginUrl = new URL("/api/auth/login", request.url);
+  const loginUrl = new URL("/login", request.url);
   loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
   return NextResponse.redirect(loginUrl);
 }

@@ -492,33 +492,115 @@ export const recipeTag = sqliteTable(
   (t) => [primaryKey({ columns: [t.recipeId, t.tagId] })],
 );
 
-/** A household member, created automatically from their OIDC login. */
+// ─── Auth (better-auth) ─────────────────────────────────────────────────────
+// The four tables better-auth's core owns, in the shape its CLI generates
+// (`npx auth generate`). Timestamps are epoch milliseconds, unlike the rest of
+// the schema (epoch seconds) — that is better-auth's convention, kept as-is.
+
+const nowMs = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
+
+/** A household member. Created by better-auth on their first Authentik login. */
 export const user = sqliteTable("user", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  /** OIDC subject claim — the stable per-user identity. */
-  sub: text("sub").notNull().unique(),
-  /** Latest display name from the OIDC claims. */
+  id: text("id").primaryKey(),
   name: text("name").notNull(),
-  /**
-   * Latest email from the OIDC claims (null until the user's next visit after
-   * this column was added). Collected ahead of the better-auth migration,
-   * whose user model requires it.
-   */
-  email: text("email"),
-  lastLoginAt: integer("last_login_at").notNull().default(now),
-  /**
-   * Set once the tag→favorite backfill has run for this user (null = pending).
-   * Guards re-seeding favorites the user later removed. A removed-and-returning
-   * user gets a fresh row (null) and is re-seeded.
-   */
-  favoritesSeededAt: integer("favorites_seeded_at"),
+  email: text("email").notNull().unique(),
+  emailVerified: integer("email_verified", { mode: "boolean" })
+    .default(false)
+    .notNull(),
+  image: text("image"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .default(nowMs)
+    .notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .default(nowMs)
+    .$onUpdate(() => new Date())
+    .notNull(),
 });
+
+/** A browser login. Its token travels in the signed session cookie. */
+export const session = sqliteTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .default(nowMs)
+      .notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .$onUpdate(() => new Date())
+      .notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("session_user_id_idx").on(t.userId)],
+);
+
+/**
+ * A user's identity at a login provider — for nomly always Authentik
+ * (`provider_id = "authentik"`, `account_id` = the OIDC `sub`). better-auth
+ * resolves a login by this pair before anything else.
+ */
+export const account = sqliteTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: integer("access_token_expires_at", {
+      mode: "timestamp_ms",
+    }),
+    refreshTokenExpiresAt: integer("refresh_token_expires_at", {
+      mode: "timestamp_ms",
+    }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .default(nowMs)
+      .notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    index("account_user_id_idx").on(t.userId),
+    uniqueIndex("account_provider_account_uq").on(t.providerId, t.accountId),
+  ],
+);
+
+/** Short-lived values better-auth keeps between requests (OAuth state etc.). */
+export const verification = sqliteTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .default(nowMs)
+      .notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .default(nowMs)
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
 
 /** Per-user favorite recipes. Removing a user (or a recipe) cascades here. */
 export const recipeFavorite = sqliteTable(
   "recipe_favorite",
   {
-    userId: integer("user_id")
+    userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     recipeId: integer("recipe_id")
@@ -781,7 +863,7 @@ export const ingredientPurchase = sqliteTable(
      * sequence; between two people who split up they are not, so the learned
      * order weights those pairs down (see `lib/shopping/learned-order.ts`).
      */
-    userId: integer("user_id").references(() => user.id, {
+    userId: text("user_id").references(() => user.id, {
       onDelete: "set null",
     }),
     createdAt: integer("created_at").notNull().default(now),

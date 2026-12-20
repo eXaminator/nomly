@@ -17,8 +17,8 @@ process.env.DATABASE_URL = join(tempDir, "test.db");
 
 afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
 
-let userA: number;
-let userB: number;
+let userA: string;
+let userB: string;
 let rApple: number;
 let rBread: number;
 
@@ -28,8 +28,8 @@ beforeEach(async () => {
   db.delete(recipeFavorite).run();
   db.delete(user).run();
   db.delete(recipe).run();
-  userA = db.insert(user).values({ sub: "a", name: "A", lastLoginAt: 1 }).returning({ id: user.id }).all()[0].id;
-  userB = db.insert(user).values({ sub: "b", name: "B", lastLoginAt: 1 }).returning({ id: user.id }).all()[0].id;
+  userA = db.insert(user).values({ id: "user-a", name: "A", email: "a@nomly.test" }).returning({ id: user.id }).all()[0].id;
+  userB = db.insert(user).values({ id: "user-b", name: "B", email: "b@nomly.test" }).returning({ id: user.id }).all()[0].id;
   rApple = db.insert(recipe).values({ title: "Apfelkuchen" }).returning({ id: recipe.id }).all()[0].id;
   rBread = db.insert(recipe).values({ title: "Brot" }).returning({ id: recipe.id }).all()[0].id;
   const { toggleFavorite } = await import("@/lib/recipes/favorites");

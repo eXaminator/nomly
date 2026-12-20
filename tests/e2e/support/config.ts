@@ -12,7 +12,7 @@ export const E2E_CONFIG = {
   proxyPort: 3100,
   /** Disposable; global setup deletes and rebuilds it on every run. */
   databaseUrl: "./data/e2e.db",
-  /** Must be ≥32 chars (src/lib/env.ts) and match the minted cookie's seal. */
+  /** Must be ≥32 chars (src/lib/env.ts) and match the minted cookie's signature. */
   sessionSecret: "nomly-e2e-session-secret-at-least-32-chars",
   storageStatePath: resolve("tests/e2e/.auth/storage-state.json"),
   /**

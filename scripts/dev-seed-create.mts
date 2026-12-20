@@ -16,6 +16,9 @@
  *
  * Stripped, because they are secrets or only make sense on the real server:
  *   - api_token          (token hashes)
+ *   - session, verification (login sessions, OAuth state)
+ *   - account tokens     (Authentik access/refresh/id tokens; the user ↔
+ *                         Authentik link itself is kept)
  *   - ical_feed          (private subscription URLs + cached calendar data)
  *   - recipe.photo_path  (the photo files are not part of the DB; locally they
  *                         would only render as broken images)
@@ -101,6 +104,19 @@ if (integrity !== "ok") {
 console.log("→ stripping secrets and server-only data");
 db.transaction(() => {
   db.prepare("DELETE FROM api_token").run();
+  // better-auth tables — guarded, a dump from before them simply has none.
+  const tables = new Set(
+    (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+      name: string;
+    }>).map((t) => t.name),
+  );
+  if (tables.has("session")) db.prepare("DELETE FROM session").run();
+  if (tables.has("verification")) db.prepare("DELETE FROM verification").run();
+  if (tables.has("account")) {
+    db.prepare(
+      "UPDATE account SET access_token = NULL, refresh_token = NULL, id_token = NULL, access_token_expires_at = NULL, refresh_token_expires_at = NULL",
+    ).run();
+  }
   db.prepare("DELETE FROM ical_feed").run();
   db.prepare("UPDATE recipe SET photo_path = NULL").run();
   // Same for store logos — guarded, a dump from before the column existed

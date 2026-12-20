@@ -44,13 +44,13 @@ Ziel ist das Standard-Schema von better-auth, ohne Sonderfelder, Platzhalter ode
 ### A2 — Authentik über `genericOAuth`, keine lokalen Passwörter
 - Konfiguration: `genericOAuth({ config: [{ providerId: "authentik", discoveryUrl: OIDC_ISSUER + "/.well-known/openid-configuration", clientId, clientSecret, scopes: ["openid","profile","email","offline_access"], overrideUserInfo: true }] })`. `emailAndPassword` bleibt aus.
 - `/login` ist eine kleine Seite, die sofort `signIn` mit Authentik auslöst. Sie leitet weiter zu `next` oder zum laufenden OAuth-Authorize-Request des MCP-Flows.
-- In Authentik muss eine **neue Redirect-URI** eingetragen werden (`${BASE_URL}/api/auth/oauth2/callback/authentik`; der genaue Pfad wird in Phase 0 geprüft).
+- In Authentik muss eine **neue Redirect-URI** eingetragen werden: `${BASE_URL}/api/auth/callback/authentik` (in Phase 0 bestätigt).
 - Logout: better-auth `signOut`, danach wie bisher zu `OIDC_END_SESSION_URL`.
 
 ### A3 — Session-Lebensdauer wie bisher
-- `session.expiresIn = 30 Tage`, `updateAge = 1 Tag`. Das ergibt ein gleitendes 30-Tage-Fenster, also dieselbe Inaktivitäts-Semantik wie heute. `cookieCache` (5 Minuten) entlastet den Proxy.
+- `session.expiresIn = 30 Tage`, `updateAge = 1 Tag`. Das ergibt ein gleitendes 30-Tage-Fenster, also dieselbe Inaktivitäts-Semantik wie heute. Kein `cookieCache`: Die Session-Abfrage ist ein Index-Lookup in der lokalen SQLite, und ohne Cache wirkt ein Widerruf (Logout, Nutzer löschen) sofort.
 - `session-renewal.ts` mit In-Flight-Map und Retry-Sperre entfällt.
-- **Offen (siehe Fragen):** Heute prüft jede Erneuerung bei Authentik, ob der Nutzer noch gültig ist. Ein dort deaktivierter Account verliert so den Zugang. better-auth macht das nicht von selbst. Option: Bei jeder `updateAge`-Verlängerung wird der Authentik-Refresh-Token einmal eingelöst. Antwortet Authentik mit `invalid_grant`, wird die Session widerrufen.
+- **Offen, in Phase 1 nicht umgesetzt:** Heute prüft jede Erneuerung bei Authentik, ob der Nutzer noch gültig ist. Ein dort deaktivierter Account verliert so den Zugang. better-auth macht das nicht von selbst. Option: Bei jeder `updateAge`-Verlängerung wird der Authentik-Refresh-Token einmal eingelöst. Antwortet Authentik mit `invalid_grant`, wird die Session widerrufen.
 
 ### A4 — Bestehende API-Tokens bleiben
 Die Tabelle `api_token` (Home Assistant, Import-CLI, Embed-Iframe mit `?k=`) bleibt unverändert. Eine Umstellung auf das `apiKey`-Plugin von better-auth wäre ein eigener, späterer Schritt, weil das Embed-Verhalten daran hängt. Der Proxy prüft künftig in dieser Reihenfolge:
@@ -65,9 +65,9 @@ Neu ohne Auth-Gate im Proxy: `/api/auth/*` (better-auth-Handler), `/api/mcp` (sc
 ### A5 — MCP-Endpunkt
 - `src/app/api/mcp/route.ts`: `createMcpHandler(() => buildNomlyMcpServer(), { legacy: "reject" })`, eingehängt hinter `requireMcpAuth(auth, …, { resource: BASE_URL + "/api/mcp" })`. Exportiert wird nur `POST`. Der Server ist zustandslos und braucht keinen Session-Store.
 - Plugins: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource, scopes })`, `cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" })` und zuletzt `nextCookies()`. `disabledPaths: ["/token"]` wie in der Doku.
-- Well-known-Routen: `app/.well-known/oauth-authorization-server/api/auth/route.ts` und `app/.well-known/oauth-protected-resource/api/mcp/route.ts`.
+- Well-known: eine Catch-all-Route `app/.well-known/[...path]/route.ts`, die an `auth.handler` weiterreicht (better-auth liefert beide Dokumente selbst).
 - `/consent`: zeigt den Client-Namen und die angefragten Scopes und bietet „Erlauben“ und „Ablehnen“ an (`authClient.oauth2.consent`).
-- Clients: CIMD ist der Standardweg. Dynamic Client Registration (DCR) wird nur eingeschaltet, wenn ein Ziel-Client CIMD noch nicht kann (wird in Phase 0 geprüft).
+- Clients: nur CIMD, DCR bleibt aus. Claude.ai und Claude Code nutzen CIMD (in Phase 0 geprüft).
 
 ### A6 — Scopes
 | Scope | Erlaubt |
@@ -108,31 +108,42 @@ Ein vitest-Test, `tests/mcp-coverage.test.ts`, durchsucht `src/app/api/v1/**/rou
 
 ## Phasen
 
-### Phase 0 — Spike und Verifikation (½–1 Tag)
-- better-auth 1.7 mit Drizzle-Adapter (`@better-auth/drizzle-adapter`), `npx auth generate` gegen das bestehende Schema; Tabellennamen-Mapping testen.
-- Genauen Callback-Pfad von `genericOAuth` und den Login-Aufruf (`signIn.social` vs. `signIn.oauth2`) prüfen. Kommt der Refresh-Token von Authentik an?
-- Wie verhält sich `requireMcpAuth` mit `authInfo` in `createMcpHandler.fetch`? Wie lesen Tools `authInfo`?
-- Ziel-Clients prüfen (Claude.ai Connector, Claude Code, ggf. ChatGPT): Unterstützen sie CIMD oder brauchen sie DCR? Welche Redirect-URIs nutzen sie?
-- Funktioniert der In-Process-Aufruf eines Route-Handlers aus `/api/mcp` heraus (`headers()`/`cookies()`-Kontext) in Next 16.4?
+### Phase 0 — Spike (erledigt 2026-12-20, Branch `spike-better-auth-mcp`, nicht zum Mergen)
+Lokal mit better-auth 1.7.31, `@better-auth/mcp`/`cimd` 1.7.31, `@modelcontextprotocol/server` 2.6.0 gegen den Dev-Server mit Dev-Seed. Ergebnisse:
+
+- **Zuordnung beim Login, bestätigt im Quellcode** (`handleOAuthUserInfo`): better-auth sucht zuerst über `(providerId, accountId)` und erst danach über die E-Mail. `genericOAuth` setzt `accountId` auf den `sub` aus dem ID-Token von Authentik, also genau den heute in `user.sub` gespeicherten Wert. Die vorab angelegten `account`-Zeilen greifen damit.
+- **Authentik:** Discovery gegen `auth.weingaertner.pro` funktioniert. Der Login startet mit `POST {basePath}/sign-in/social` `{ provider: "authentik" }`. Callback ist `{basePath}/callback/authentik`, in Prod also **`https://<host>/api/auth/callback/authentik`**. Diese URI muss in Authentik eingetragen werden. Die Scopes enthalten `offline_access`, Authentik liefert also einen Refresh-Token (wie heute). Den echten Login konnte ich ohne eingetragene localhost-Redirect-URI nicht durchspielen.
+- **OAuth-Ablauf für MCP, Ende-zu-Ende getestet:** authorize → `/consent` → `POST /oauth2/consent { accept, oauth_query }` → Code → Token mit PKCE und `resource`. Ergebnis: JWT-Access-Token mit `aud = …/api/mcp`, Refresh-Token und `sub` gleich der better-auth-User-ID. Ohne Token antwortet `/api/mcp` mit 401 und `WWW-Authenticate: Bearer resource_metadata=…`.
+  - Native Clients mit Loopback-Redirect brauchen `application_type: "native"`.
+  - Der Consent-POST verlangt einen `Origin`-Header, den der Browser ohnehin mitschickt.
+- **Well-known:** Die beiden Metadaten-Dokumente (`/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-authorization-server/api/auth`) liefert better-auth selbst über `onRequest`. Nötig ist nur eine Catch-all-Route `app/.well-known/[...path]/route.ts`, die an `auth.handler` weiterreicht. Die Auth-Server-Metadaten enthalten `client_id_metadata_document_supported: true`.
+- **MCP-SDK v2:** `createMcpHandler(factory, { legacy: "reject" })`. `requireMcpAuth` liefert die Token-Claims, daraus wird `authInfo` (`scopes`, `clientId`, `extra.sub`) gebaut. `authInfo` kommt sowohl in der Factory als auch im Tool an (`ctx.http.authInfo`). Clients müssen die Header `Mcp-Method`/`Mcp-Name` mitschicken, das erledigen die offiziellen Clients.
+- **Direkter Aufruf der Routen (A7), funktioniert:** `GET /api/v1/recipes` aus einem Tool liefert 200 mit 513 Rezepten. `PATCH /recipes/:id/favorite` setzt mit einem `AsyncLocalStorage`-Principal, den `getCurrentUser()` liest, den Favoriten für den richtigen Nutzer. `cookies()` innerhalb des MCP-Requests wirft keinen Fehler.
+- **Clients:** Laut den Connector-Docs von Claude nutzen Claude.ai (Web, Desktop, Mobile) und Claude Code **CIMD**, sobald der Server `client_id_metadata_document_supported: true` und `"none"` als Token-Auth-Methode anbietet. Beides ist der Fall. **DCR bleibt aus.** Claude.ai nutzt die Redirect-URI `https://claude.ai/api/mcp/auth_callback`, Claude Code einen Loopback-Redirect. Bekanntes Risiko: Ein Bug in Claude Code ab 2.1.80 betraf CIMD mit lokalem Callback-Port (Issue #37747), das beim ersten echten Test prüfen.
+- **Schema:** `npx auth@1.7.31 generate` erzeugt mit dem Drizzle-Adapter ein Drizzle-Schema mit snake_case-Spalten (`email_verified`, `created_at` als `timestamp_ms`, Text-IDs). Daraus werden die Tabellen in `schema.ts` übernommen, die Migration erzeugt wie gewohnt `drizzle-kit generate`. Den Umbau der Bestandsdaten (`user`, FKs, `account`-Zeilen) schreibe ich von Hand dazu.
 
 ### Phase 1a — Vorstufe: E-Mail-Adressen erfassen (eigener kleiner Deploy)
 Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in der DB. Damit die Umstellung sie sauber übernehmen kann, wird sie vorher erfasst:
 - Spalte `user.email` anlegen (Migration `0057_user_email`). Der Login-Callback schreibt `email` aus den Authentik-Claims. `ensureUserFromSession`, das bei jedem Seitenaufruf über die `AppShell` läuft, ergänzt eine fehlende oder veraltete Adresse aus dem Session-Cookie. Das Cookie enthält die E-Mail seit dem Login (Scope `email`), es ist also kein Neu-Login nötig.
 - Nach dem Deploy reicht es, wenn jeder Nutzer die App einmal benutzt. Danach mit einer Abfrage auf der Prod-DB prüfen, dass alle Nutzer eine E-Mail haben. Nutzer ohne E-Mail, also längst inaktive, vor Phase 1 bewusst löschen.
 
-### Phase 1 — Auth auf better-auth umstellen (ohne MCP)
-1. Abhängigkeiten: `better-auth`, `@better-auth/drizzle-adapter`. `iron-session` bleibt vorerst für den Embed-Cookie und den OIDC-State, später ggf. Umstieg auf better-auth-Signing.
-2. `src/lib/auth/server.ts` (`betterAuth({...})`), `src/lib/auth/client.ts` (`createAuthClient`).
-3. Drizzle-Schema und Migration (A1): `user` auf das Standard-Schema von better-auth umbauen (Text-ID, `emailVerified`, `image`, Zeitstempel; `sub`, `lastLoginAt` und `favoritesSeededAt` entfernen), `recipe_favorite` und `ingredient_purchase` auf Text-FKs umstellen, `session`/`account`/`verification` anlegen und für jeden bestehenden Nutzer eine `account`-Zeile aus `sub` erzeugen. Fehlt einem Nutzer die E-Mail, bricht die Migration ab. `favorite-seed.ts` und die Anzeige „Zuletzt angemeldet“ entfernen. Die Migration wird auf einer Kopie der Prod-DB getestet: gleiche Anzahl Favoriten und Käufe pro Nutzer vorher und nachher, kein neuer User nach dem ersten Login.
-4. `app/api/auth/[...all]/route.ts` (`toNextJsHandler`). Die alten Routen `login`/`callback`/`logout` entfallen. `/api/auth/login?next=` (verwendet von `request-guard.tsx` und `proxy.ts`) wird auf `/login?next=` umgestellt.
-5. `proxy.ts`: Pfad 1 auf `auth.api.getSession` umstellen und `renewSessionIfStale` entfernen.
-6. `server.mts`: Beim WebSocket-Upgrade `auth.api.getSession({ headers: req.headers })` statt iron-session.
-7. `getCurrentUser()` / `app-shell.tsx` / `user-menu.tsx` / Benutzerverwaltung auf den better-auth-User umstellen, `users/service.ts` ausdünnen (A1).
-8. Env: `BETTER_AUTH_SECRET` (darf `SESSION_SECRET` wiederverwenden), `BETTER_AUTH_URL = BASE_URL`. `assertEnv` und `.env.example` erweitern.
-9. Tests: Unit-Tests für Proxy-Pfade und Verknüpfungs-Hook. Das E2E-`global-setup` legt eine echte Session in `auth_session` an und signiert das Cookie mit demselben Secret. Es gibt also weiterhin keinen Test-Hook in der App.
-10. Optional (Frage 2): Revalidierung gegen Authentik bei `updateAge`.
+### Phase 1 — Auth auf better-auth umstellen (ohne MCP) — umgesetzt 2026-12-20
+1. Abhängigkeiten: `better-auth` und `@better-auth/drizzle-adapter` 1.7.31, exakt gepinnt. `openid-client` entfällt. `iron-session` bleibt nur für den Embed-Cookie.
+2. `src/lib/auth/server.ts`: `getAuth()` baut die better-auth-Instanz beim ersten Aufruf, nicht beim Import, weil `next build` und Tests keine Env haben. Secret ist `SESSION_SECRET`, Base-URL `BASE_URL`. Es gibt keine neuen Env-Variablen.
+3. Schema und Migration `0058_better_auth` (A1): `user` im Standard-Schema von better-auth, `session`/`account`/`verification`, Unique-Index auf `account(provider_id, account_id)`. Bestehende Nutzer werden mit Text-ID, kleingeschriebener E-Mail und `account`-Zeile aus `sub` übernommen. Fehlt eine E-Mail, bricht die Migration ab und rollt zurück. Abgedeckt durch `tests/better-auth-migration.test.ts`.
+4. Routen:
+   - `app/api/auth/[...all]` ist der better-auth-Handler mit dem Callback `/api/auth/callback/authentik`.
+   - `app/login` (GET, `?next=`) startet `signInSocial` und leitet zu Authentik weiter.
+   - `app/logout` beendet die Session und leitet zu `OIDC_END_SESSION_URL` weiter.
+   - Die alten Routen `api/auth/{login,callback,logout}`, `oidc.ts`, `session.ts`, `server-session.ts` und `session-renewal.ts` entfallen.
+5. `proxy.ts`: Pfad 1 nutzt `getAuth().api.getSession` und reicht ein bei der Verlängerung neu gesetztes Cookie durch. `/login` und `/logout` sind ohne Session erreichbar. Ohne Session leitet er zu `/login?next=…` weiter.
+6. `server.mts`: Beim WebSocket-Upgrade prüft `getAuth().api.getSession({ headers: fromNodeHeaders(req.headers) })`.
+7. `getCurrentUser()` liefert `{ id, name, email }` aus der Session. Die Nutzer-IDs sind überall Text: Favoriten, Rezeptliste mit `?fav=`, Einkaufs-Historie, Benutzerverwaltung. Entfallen sind „Zuletzt angemeldet“ und das Favoriten-Seeding.
+8. E2E: `global-setup` legt einen echten User und eine Session in `data/e2e.db` an und signiert das Cookie mit `makeSignature`.
+9. Dev-Seed: `seed:dev:create` entfernt `session` und `verification` sowie die Authentik-Tokens in `account`. **Der vorhandene Dev-Seed stammt von vor 0057, seine Nutzer haben keine E-Mail.** `seed:dev:load` scheitert deshalb an 0058, bis der Seed aus einem aktuellen Prod-Dump neu erstellt ist.
+10. Nicht umgesetzt: Revalidierung gegen Authentik (A3).
 
-**Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI eintragen.
+**Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI `<BASE_URL>/api/auth/callback/authentik` eintragen (erledigt).
 
 ### Phase 2 — Principal-Kontext und Lücken schließen
 1. `src/lib/auth/principal.ts` (ALS), `getCurrentUser()` liest den Principal.

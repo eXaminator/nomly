@@ -56,7 +56,7 @@ function goToLogin(): void {
   // cross-origin IdP, which `router.push()` cannot do (and a fetch would die on
   // CORS). The rule's suggested alternatives do not apply here.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign(`/api/auth/login?next=${encodeURIComponent(next)}`);
+  window.location.assign(`/login?next=${encodeURIComponent(next)}`);
 }
 
 /**

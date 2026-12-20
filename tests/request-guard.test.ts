@@ -150,7 +150,7 @@ describe("the installed fetch guard", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(assigned).toEqual([
-      "/api/auth/login?next=%2Feinkauf",
+      "/login?next=%2Feinkauf",
     ]);
     // Resolving it would let the router hard-assign the *current* URL and
     // cancel the login navigation — the race that made the loop.

@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import Database from "better-sqlite3";
-import { sealData } from "iron-session";
+import { makeSignature } from "better-auth/crypto";
 
 import { E2E_CONFIG } from "./config.ts";
 
@@ -12,11 +12,11 @@ import { E2E_CONFIG } from "./config.ts";
  * Builds the world the e2e run needs: a disposable database with enough data to
  * look at, and a signed-in browser state.
  *
- * The auth problem that kept this harness unbuilt is solved without touching
- * production code: the session cookie is a plain iron-session seal, so we mint a
- * real one with the same secret the app boots with instead of adding a test-only
- * bypass to the app. No IdP is contacted — `renewSessionIfStale` only spends a
- * refresh token, and the minted session deliberately carries none.
+ * Auth is solved without touching production code: a better-auth session is a
+ * `session` row plus a cookie carrying its token signed with the app secret, so
+ * we insert a real user + session into the e2e database and sign the cookie
+ * with the same secret the app boots with — no test-only bypass in the app, and
+ * no IdP is contacted (the user has no Authentik tokens to refresh).
  */
 function run(script: string, env: Record<string, string>): void {
   execFileSync("node", [script], {
@@ -25,19 +25,23 @@ function run(script: string, env: Record<string, string>): void {
   });
 }
 
-async function mintStorageState(): Promise<void> {
-  const now = Math.floor(Date.now() / 1000);
-  const sealed = await sealData(
-    {
-      sub: "e2e-user",
-      name: "E2E",
-      email: "e2e@nomly.test",
-      exp: now + 3600,
-      issuedAt: now,
-      // No refreshToken on purpose: nothing may try to reach the dummy IdP.
-    },
-    { password: E2E_CONFIG.sessionSecret, ttl: 60 * 60 * 24 * 90 },
-  );
+const SESSION_TTL_SEC = 60 * 60 * 24 * 30;
+
+async function mintStorageState(dbPath: string): Promise<void> {
+  const now = Date.now();
+  const token = randomBytes(24).toString("base64url");
+  const db = new Database(dbPath);
+  try {
+    db.prepare(
+      "INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
+    ).run("e2e-user", "E2E", "e2e@nomly.test", now, now);
+    db.prepare(
+      "INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("e2e-session", token, "e2e-user", now + SESSION_TTL_SEC * 1000, now, now);
+  } finally {
+    db.close();
+  }
+  const signature = await makeSignature(token, E2E_CONFIG.sessionSecret);
 
   mkdirSync(dirname(E2E_CONFIG.storageStatePath), { recursive: true });
   writeFileSync(
@@ -46,14 +50,14 @@ async function mintStorageState(): Promise<void> {
       {
         cookies: [
           {
-            name: "__nomly_session",
-            value: sealed,
+            name: "better-auth.session_token",
+            value: encodeURIComponent(`${token}.${signature}`),
             domain: "127.0.0.1",
             path: "/",
             httpOnly: true,
             secure: false,
             sameSite: "Lax",
-            expires: now + 60 * 60 * 24 * 90,
+            expires: Math.floor(now / 1000) + SESSION_TTL_SEC,
           },
         ],
         origins: [],
@@ -110,5 +114,5 @@ export default async function globalSetup(): Promise<void> {
   run("scripts/seed.ts", env);
   seedShoppingList(dbPath);
   seedEmbedToken(dbPath);
-  await mintStorageState();
+  await mintStorageState(dbPath);
 }

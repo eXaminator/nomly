@@ -58,9 +58,9 @@ npx playwright test --grep 503         # one scenario, against an existing build
 Two details worth knowing before touching it:
 
 - **Auth is bypassed without a test-only code path.** `tests/e2e/support/global-setup.ts`
-  mints a real iron-session cookie with the same secret the app boots with, so no
-  IdP is contacted and the app carries no test hooks. The minted session has no
-  refresh token on purpose.
+  inserts a real better-auth user + session into the e2e DB and signs the
+  session cookie with the same secret the app boots with, so no IdP is contacted
+  and the app carries no test hooks. The user has no Authentik tokens on purpose.
 - **The proxy is how "the server goes down" is simulated** (`GET /__mode/fail` →
   everything answers 503 text/html, `/__mode/pass` → back to normal). It has to
   be a real proxy rather than Playwright request interception, because the

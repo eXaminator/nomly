@@ -41,7 +41,7 @@ export function UserMenu({ name, email }: { name: string; email?: string }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <a href="/api/auth/logout" className="flex w-full items-center">
+          <a href="/logout" className="flex w-full items-center">
             <LogOut className="mr-2 size-4" />
             Abmelden
           </a>

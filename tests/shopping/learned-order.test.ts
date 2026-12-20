@@ -31,7 +31,7 @@ function interleave(start: number, checks: Array<[number, number]>): PurchaseRow
     ingredientId,
     categoryId: null,
     purchasedAt: start + i * 60,
-    userId,
+    userId: String(userId),
   }));
 }
 

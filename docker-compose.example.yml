@@ -20,6 +20,7 @@ services:
     #   OIDC_ISSUER=https://auth.your-domain.tld/application/o/nomly/
     #   OIDC_CLIENT_ID=...    (the "Client ID" from Authentik's app config)
     #   OIDC_CLIENT_SECRET=...
+    #   (Authentik redirect URI: https://nomly.your-domain.tld/api/auth/callback/authentik)
     #   SESSION_SECRET=...    (>= 32 chars; `openssl rand -base64 32` is fine)
     # Optional:
     #   OIDC_END_SESSION_URL=https://auth.your-domain.tld/application/o/nomly/end-session/
