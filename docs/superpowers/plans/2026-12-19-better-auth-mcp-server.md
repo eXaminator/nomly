@@ -152,7 +152,7 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 
 ### Phase 3 — MCP-Grundgerüst — umgesetzt 2026-12-20
 1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (1.7.31) und `@modelcontextprotocol/server` (2.6.0), exakt gepinnt.
-2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0059` legt nur neue Tabellen an (`jwks`, `oauth_*`).
+2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0060` (umnummeriert, weil main zwischenzeitlich `0059_supermarket_walk_correction` bekam) legt nur neue Tabellen an (`jwks`, `oauth_*`).
 3. Seiten und Routen:
    - `/login` reicht die signierte Autorisierungsanfrage (`sig=…`) als `oauth_query` an den Authentik-Login weiter. Nach dem Callback setzt better-auth die Autorisierung fort.
    - `/consent` zeigt Client, Nutzer und Berechtigungen (deutsche Texte in `scope-labels.ts`) und sendet „Erlauben“ bzw. „Ablehnen“ an `/api/auth/oauth2/consent`.
@@ -174,11 +174,47 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
    - ungültiges Token → 401 mit `resource_metadata`
    - Nicht lokal testbar: CIMD (der Client-Metadaten-Fetch braucht HTTPS) und der echte Authentik-Rückweg. Beides wird mit Claude gegen Prod getestet.
 
-### Phase 4 — Vollständiger Tool-Katalog (PENDING in tests/mcp-coverage.test.ts auf leer bringen)
-- Alle Bereiche aus A8 umsetzen, ein Modul pro Bereich (`src/lib/mcp/tools/{recipes,plan,shopping,staples,masterdata,ingredients,ical,admin}.ts`).
-- Paritätstest (A9) aktivieren.
-- Unit-Tests pro Bereich: Tool im Prozess über den SDK-Client gegen eine Test-DB aufrufen, mit gesetztem Principal. Auch Scope-Verweigerung testen.
-- Tool-Beschreibungen gegenlesen. Ein kurzer „Leitfaden“-Prompt (MCP Prompt) erklärt die Nomly-Domäne (Woche, Standards, Lager, Supermarkt-Filter).
+### Phase 4 — Vollständiger Tool-Katalog — umgesetzt 2026-12-20
+1. **69 Tools für alle 149 Endpunkte.** Durch den Laufweg aus main kam ein Endpunkt hinzu. Jeder Endpunkt gehört zu genau einem Tool, es gibt keine Ausnahmen. Ein Modul pro Bereich in `src/lib/mcp/tools/`:
+
+   | Modul | Tools |
+   |---|---|
+   | `recipes` | 11 |
+   | `photos` | 2 |
+   | `plan` | 10 |
+   | `ical` | 2 |
+   | `shopping` | 18 |
+   | `staples` | 3 |
+   | `masterdata` | 9, jeweils mit `kind` |
+   | `ingredients` | 10 |
+   | `admin` | 4 |
+
+   Gleichartige Operationen laufen über `action`/`kind`/`source`. Wo es pro Aktion Pflichtfelder gibt, prüft das Tool sie und antwortet mit 400.
+2. **Scopes:**
+   - Lesen und reine Vorschauen bekommen `nomly:read`. Das gilt auch für POSTs, die nichts schreiben, zum Beispiel parse, match, check und die Vorschauen.
+   - Ändern bekommt `nomly:write`.
+   - Benutzer und API-Tokens bekommen `nomly:admin`.
+   - Lese- und Schreibzugriff liegen immer in getrennten Tools.
+3. **Infrastruktur:**
+   - `callRoute` kann Binärdaten senden (`rawBody`) und Bilder zurückgeben. `photo_get` liefert sie als MCP-Image-Content.
+   - Der MCP-Prompt `nomly_guide` ist der Leitfaden mit Domäne und typischen Abläufen.
+   - Die `INSTRUCTIONS` sind überarbeitet.
+4. **Tests:**
+   - `tests/_helpers/mcp.ts` stellt eine migrierte Temp-DB bereit und `callTool`. `callTool` prüft den Scope, validiert gegen das Schema und führt das Tool als Nutzer aus.
+   - Jeder Bereich hat eine eigene Testdatei `tests/mcp-tools-*.test.ts`.
+   - `tests/mcp-sdk.test.ts` geht durch das echte SDK: tools/list je nach Scope, tools/call und den Prompt.
+   - `tests/mcp-coverage.test.ts` prüft:
+     - jeder Endpunkt gehört zu genau einem Tool
+     - es gibt keine erfundenen Endpunkte
+     - Querverweise auf Tools in Beschreibungen, `INSTRUCTIONS` und `GUIDE` existieren
+5. **Gefundene und behobene Fehler:**
+   - Ein Rezept, das noch im Plan steht, zu löschen endete in einem 500 (FK `restrict`). Jetzt antwortet die Route mit 409 und einer deutschen Meldung, die UI zeigt sie an.
+   - Eine Standards-Gruppe zu löschen entfernt ihre Beiträge von der Einkaufsliste, hat das aber nicht live gemeldet. Jetzt ruft die Route `publishShoppingChanged()` auf.
+6. **Bewusst so gelassen:**
+   - `recipe_update` und `masterdata_update` ersetzen den ganzen Datensatz, weil die Routen Upserts sind. Bei `recipe_update` erzwingt das Schema alle Felder. Bei `masterdata_update` (generisches `data`) sagt die Beschreibung, dass erst `masterdata_get` gelesen und dann alles zurückgeschickt werden soll. Echte Teil-Updates bräuchten Änderungen an den Routen.
+   - Zwei Endpunkte löschen dieselbe manuelle Menge: `DELETE /shopping/items/[id]/amount?amountId=` und `/manual/[amountId]`. Sie sind als zwei Aktionen abgebildet.
+   - Die Routen für Einträge in Standards-Gruppen ignorieren die Gruppen-ID im Pfad.
+   - Die PATCH-Route für Zutaten kennt `isEquipment` nicht, nur die Anlage.
 
 ### Phase 5 — Härtung und Betrieb
 - Token-Lebensdauern: Access-Token 1 h, Refresh-Token 30 Tage (Default).

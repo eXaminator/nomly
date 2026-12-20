@@ -6,6 +6,7 @@ import {
   renameGroup,
   StapleGroupError,
 } from "@/lib/staples/groups";
+import { publishShoppingChanged } from "@/lib/shopping/realtime";
 
 const patchSchema = z.object({
   name: z.string().min(1).max(120),
@@ -57,6 +58,8 @@ export async function DELETE(
   if (!id) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
     const result = deleteGroup(id);
+    // Deleting a group takes its contributions off the shopping list.
+    publishShoppingChanged();
     return NextResponse.json(result);
   } catch (e) {
     return errorToResponse(e);

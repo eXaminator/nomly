@@ -57,4 +57,12 @@ describe("MCP over the SDK", { timeout: 120_000 }, () => {
     expect(result.isError).toBeFalsy();
     expect(JSON.parse(result.content[0].text)).toHaveProperty("items");
   });
+
+  it("offers the domain guide as a prompt", async () => {
+    const list = await rpc(["nomly:read"], "prompts/list");
+    expect((list.result?.prompts as Array<{ name: string }>).map((p) => p.name)).toEqual(["nomly_guide"]);
+    const got = await rpc(["nomly:read"], "prompts/get", { name: "nomly_guide" });
+    const messages = got.result?.messages as Array<{ content: { text: string } }>;
+    expect(messages[0].content.text).toMatch(/^# nomly — Leitfaden/);
+  });
 });
