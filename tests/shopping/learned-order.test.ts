@@ -3,8 +3,10 @@ import {
   MAX_TRIPS,
   TRIP_GAP_SECONDS,
   computeLearnedOrder,
+  computeWalkOrder,
   hasLearnedOrder,
   type PurchaseRow,
+  type WalkCorrection,
 } from "@/lib/shopping/learned-order";
 
 let nextId = 1;
@@ -169,5 +171,92 @@ describe("computeLearnedOrder", () => {
     const rows = [...trip(0, [1, 2, 3, 4], cat), ...trip(DAY, [2, 1, 4, 3], cat)];
     const { category } = scores(rows);
     expect(category.get(100)!).toBeLessThan(category.get(200)!);
+  });
+});
+
+describe("walk corrections", () => {
+  /** A correction saved at `at` with the articles in the given order. */
+  function correction(
+    at: number,
+    ingredientIds: number[],
+    categoryOf: (id: number) => number | null = () => null,
+  ): WalkCorrection {
+    return {
+      createdAt: at,
+      items: ingredientIds.map((ingredientId) => ({
+        ingredientId,
+        categoryId: categoryOf(ingredientId),
+      })),
+    };
+  }
+
+  function rankingWith(rows: PurchaseRow[], corrections: WalkCorrection[]) {
+    return computeLearnedOrder(rows, corrections)
+      .ingredients.sort((a, b) => a.score - b.score)
+      .map((e) => e.ingredientId);
+  }
+
+  it("overrules a long, consistent history", () => {
+    const rows: PurchaseRow[] = [];
+    // Five trips agree: 4 (overlooked every time) comes last.
+    for (let d = 0; d < 5; d++) rows.push(...trip(d * DAY, [1, 2, 3, 4]));
+    expect(ranking(rows)).toEqual([1, 2, 3, 4]);
+    const fixed = correction(6 * DAY, [1, 4, 2, 3]);
+    expect(rankingWith(rows, [fixed])).toEqual([1, 4, 2, 3]);
+  });
+
+  it("places articles that only the correction knows", () => {
+    const rows = trip(0, [1, 2, 3]);
+    expect(rankingWith(rows, [correction(DAY, [1, 9, 2, 3])])).toEqual([1, 9, 2, 3]);
+  });
+
+  it("holds against one disagreeing trip after it", () => {
+    const fixed = correction(0, [1, 4, 2, 3]);
+    const later = trip(DAY, [1, 2, 3, 4]);
+    expect(rankingWith(later, [fixed])).toEqual([1, 4, 2, 3]);
+  });
+
+  it("keeps learning: a few consistent later trips move an article again", () => {
+    const fixed = correction(0, [1, 4, 2, 3]);
+    const rows: PurchaseRow[] = [];
+    for (let d = 1; d <= 3; d++) rows.push(...trip(d * DAY, [1, 2, 3, 4]));
+    expect(rankingWith(rows, [fixed])).toEqual([1, 2, 3, 4]);
+  });
+
+  it("refines around the correction with what later trips add", () => {
+    const fixed = correction(0, [1, 2, 3]);
+    // A later trip adds 5 between 2 and 3 without contradicting anything.
+    const later = trip(DAY, [2, 5, 3]);
+    expect(rankingWith(later, [fixed])).toEqual([1, 2, 5, 3]);
+  });
+
+  it("lets the newest correction win over an older one", () => {
+    const older = correction(0, [1, 2, 3]);
+    const newer = correction(DAY, [3, 2, 1]);
+    expect(rankingWith([], [older, newer])).toEqual([3, 2, 1]);
+  });
+
+  it("feeds the category order too", () => {
+    const cat = (id: number) => (id <= 2 ? 100 : 200);
+    const rows = [...trip(0, [1, 2, 3, 4], cat), ...trip(DAY, [2, 1, 4, 3], cat)];
+    const { categories } = computeLearnedOrder(rows, [
+      correction(2 * DAY, [3, 4, 1, 2], cat),
+    ]);
+    const score = new Map(categories.map((c) => [c.categoryId, c.score]));
+    expect(score.get(200)!).toBeLessThan(score.get(100)!);
+  });
+
+  it("ignores duplicates and corrections with fewer than two articles", () => {
+    const rows = trip(0, [1, 2, 3]);
+    expect(rankingWith(rows, [correction(DAY, [3])])).toEqual([1, 2, 3]);
+    expect(rankingWith(rows, [correction(DAY, [3, 3, 1, 2, 1])])).toEqual([3, 1, 2]);
+  });
+
+  it("computeWalkOrder lists articles below the evidence threshold too", () => {
+    // 1 and 2 are seen once together: one pair each, below the score minimum.
+    const rows = trip(0, [1, 2]);
+    expect(computeLearnedOrder(rows).ingredients).toEqual([]);
+    expect(computeWalkOrder(rows)).toEqual([1, 2]);
+    expect(computeWalkOrder(rows, [correction(DAY, [2, 1])])).toEqual([2, 1]);
   });
 });

@@ -35,6 +35,13 @@
  *     the decay decides how much old evidence counts, not whether it exists.
  *   - Categories get the same fit over pairs of articles from different
  *     categories, so they can place articles never bought at this store yet.
+ *   - A hand-corrected order ({@link WalkCorrection}, the store's "Laufweg"
+ *     tab) is one more trip in the same timeline: a complete walk worth
+ *     {@link CORRECTION_WEIGHT} trips. Everything recorded before the newest
+ *     correction is discounted by {@link SUPERSEDED_FACTOR}, so the
+ *     correction becomes the new starting point. Later trips decay it like
+ *     any other trip: one or two trips that disagree don't overturn it, a
+ *     few consistent ones do — the order keeps learning from there.
  *
  * Pure — the DB loader lives in `learned-order-db.ts`. Recomputed from rows
  * on every page load, so an undone check (which retracts its purchase row)
@@ -53,6 +60,14 @@ export const PRIOR_SHARE = 0.05;
 export const MIN_INGREDIENT_EVIDENCE = 2;
 /** Minimum number of observed cross-category pairs for a category score. */
 export const MIN_CATEGORY_EVIDENCE = 3;
+/** Weight of a hand-corrected order relative to one real trip of the same
+ *  age: two newer trips that disagree on a pair don't flip it, three do. */
+export const CORRECTION_WEIGHT = 4;
+/** Extra weight factor of everything (trips and older corrections) recorded
+ *  before the newest correction. */
+export const SUPERSEDED_FACTOR = 0.25;
+/** How many of a store's newest corrections the loader feeds in. */
+export const MAX_CORRECTIONS = 3;
 
 const MAX_ITERATIONS = 300;
 /** Converged when no log-strength moves by more than this in one step. */
@@ -74,6 +89,13 @@ export type PurchaseRow = {
   purchasedAt: number;
   /** Who checked it off; null/absent when unknown (counts as one person). */
   userId?: string | null;
+};
+
+/** A hand-corrected walking order for one store, saved at `createdAt`. */
+export type WalkCorrection = {
+  createdAt: number;
+  /** Articles in walking order, each with its *current* default category. */
+  items: Array<{ ingredientId: number; categoryId: number | null }>;
 };
 
 /** Weighted "before" observations: `before.get(a).get(b)` = weight of a < b. */
@@ -218,44 +240,94 @@ function minimiseViolations(order: number[], { n, before }: Dense): number[] {
   return result;
 }
 
+/** All nodes, picked first → last. */
+function rankAll(graph: PairGraph): number[] {
+  const dense = toDense(graph);
+  const theta = fitStrengths(dense);
+  const fitted = dense.ids
+    .map((_, i) => i)
+    .sort((a, b) => theta[b] - theta[a] || dense.ids[a] - dense.ids[b]);
+  return minimiseViolations(fitted, dense).map((i) => dense.ids[i]);
+}
+
 /** Orders all nodes (picked first → last) and scores those with enough
  *  evidence by rank, spread over 0..1. */
 function rankScores(
   graph: PairGraph,
   minEvidence: number,
 ): Array<{ id: number; score: number }> {
-  const dense = toDense(graph);
-  const theta = fitStrengths(dense);
-  const fitted = dense.ids
-    .map((_, i) => i)
-    .sort((a, b) => theta[b] - theta[a] || dense.ids[a] - dense.ids[b]);
-  const ranked = minimiseViolations(fitted, dense)
-    .map((i) => dense.ids[i])
-    .filter((id) => (graph.count.get(id) ?? 0) >= minEvidence);
+  const ranked = rankAll(graph).filter(
+    (id) => (graph.count.get(id) ?? 0) >= minEvidence,
+  );
   const last = Math.max(ranked.length - 1, 1);
   return ranked.map((id, rank) => ({ id, score: rank / last }));
 }
 
-/** Learned order for ONE supermarket from its purchase rows (any order). */
-export function computeLearnedOrder(rows: PurchaseRow[]): LearnedOrder {
+type Pick = {
+  ingredientId: number;
+  categoryId: number | null;
+  /** Who picked it; null = unknown, or a correction (counts as one person). */
+  userId: string | null;
+};
+/** One walk through the store: a trip, or a hand correction. */
+type Walk = { at: number; picks: Pick[]; correction: boolean };
+
+/** The pair graphs over the trips and corrections of one store. */
+function buildGraphs(
+  rows: PurchaseRow[],
+  corrections: WalkCorrection[],
+): { ingredients: PairGraph; categories: PairGraph } {
   const sorted = [...rows].sort(
     (a, b) => a.purchasedAt - b.purchasedAt || a.id - b.id,
   );
-  const trips = splitTrips(sorted)
+  const walks: Walk[] = splitTrips(sorted)
     .filter((t) => t.length >= 2)
-    .slice(-MAX_TRIPS)
-    .reverse(); // newest first → index = k
+    .map((t) => ({
+      // A trip is recorded once it has ended.
+      at: t[t.length - 1].purchasedAt,
+      picks: t.map((r) => ({
+        ingredientId: r.ingredientId,
+        categoryId: r.categoryId,
+        userId: r.userId ?? null,
+      })),
+      correction: false,
+    }));
+  for (const c of corrections) {
+    const seen = new Set<number>();
+    const picks: Pick[] = [];
+    for (const item of c.items) {
+      if (seen.has(item.ingredientId)) continue;
+      seen.add(item.ingredientId);
+      picks.push({ ...item, userId: null });
+    }
+    if (picks.length >= 2) {
+      walks.push({ at: c.createdAt, picks, correction: true });
+    }
+  }
+  let latestCorrection = -Infinity;
+  for (const w of walks) {
+    if (w.correction) latestCorrection = Math.max(latestCorrection, w.at);
+  }
+  // Oldest → newest; on equal times a correction counts as the newer.
+  walks.sort(
+    (a, b) => a.at - b.at || Number(a.correction) - Number(b.correction),
+  );
+  const recent = walks.slice(-MAX_TRIPS).reverse(); // newest first → index = k
 
   const ingredients = new PairGraph();
   const categories = new PairGraph();
-  trips.forEach((trip, k) => {
-    const tripWeight = DECAY ** k;
-    for (let i = 0; i < trip.length; i++) {
-      for (let j = i + 1; j < trip.length; j++) {
-        const a = trip[i];
-        const b = trip[j];
-        const samePerson = (a.userId ?? null) === (b.userId ?? null);
-        const w = tripWeight * (samePerson ? 1 : CROSS_PERSON_WEIGHT);
+  recent.forEach((walk, k) => {
+    const walkWeight =
+      DECAY ** k *
+      (walk.correction ? CORRECTION_WEIGHT : 1) *
+      (walk.at < latestCorrection ? SUPERSEDED_FACTOR : 1);
+    const { picks } = walk;
+    for (let i = 0; i < picks.length; i++) {
+      for (let j = i + 1; j < picks.length; j++) {
+        const a = picks[i];
+        const b = picks[j];
+        const samePerson = a.userId === b.userId;
+        const w = walkWeight * (samePerson ? 1 : CROSS_PERSON_WEIGHT);
         ingredients.add(a.ingredientId, b.ingredientId, w);
         if (
           a.categoryId != null &&
@@ -267,7 +339,16 @@ export function computeLearnedOrder(rows: PurchaseRow[]): LearnedOrder {
       }
     }
   });
+  return { ingredients, categories };
+}
 
+/** Learned order for ONE supermarket from its purchase rows (any order) and
+ *  its hand corrections. */
+export function computeLearnedOrder(
+  rows: PurchaseRow[],
+  corrections: WalkCorrection[] = [],
+): LearnedOrder {
+  const { ingredients, categories } = buildGraphs(rows, corrections);
   return {
     ingredients: rankScores(ingredients, MIN_INGREDIENT_EVIDENCE).map(
       ({ id, score }) => ({ ingredientId: id, score }),
@@ -276,6 +357,19 @@ export function computeLearnedOrder(rows: PurchaseRow[]): LearnedOrder {
       ({ id, score }) => ({ categoryId: id, score }),
     ),
   };
+}
+
+/**
+ * Every article the store's history places, first → last — the list the
+ * "Laufweg" editor shows. Unlike {@link computeLearnedOrder} it keeps
+ * articles below the evidence threshold: they have a place in the fit, and
+ * the editor is where that place gets confirmed or corrected.
+ */
+export function computeWalkOrder(
+  rows: PurchaseRow[],
+  corrections: WalkCorrection[] = [],
+): number[] {
+  return rankAll(buildGraphs(rows, corrections).ingredients);
 }
 
 /** True when the order has anything to sort by. */

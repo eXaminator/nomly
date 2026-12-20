@@ -10,7 +10,9 @@ import {
   getSupermarketDetail,
   updateSupermarket,
 } from "@/lib/stammdaten/supermarket/service";
+import { saveWalkCorrection } from "@/lib/shopping/learned-order-db";
 import { publishShoppingChanged } from "@/lib/shopping/realtime";
+import { getCurrentUser } from "@/lib/users/current";
 
 const updateSchema = z.object({
   name: z.string().min(1),
@@ -21,6 +23,9 @@ const updateSchema = z.object({
   bgColor: z.string().nullable().optional(),
   textColor: z.string().nullable().optional(),
   logoScale: z.number().int().nullable().optional(),
+  /** A hand-corrected walking order (articles first → last), sent only when
+   *  the "Laufweg" tab was edited. Saved as a new correction. */
+  walkOrderIngredientIds: z.array(z.number().int().positive()).optional(),
 });
 
 export async function GET(
@@ -46,7 +51,12 @@ export async function PATCH(
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "validation" }, { status: 400 });
   try {
-    const result = updateSupermarket(id, parsed.data);
+    const { walkOrderIngredientIds, ...input } = parsed.data;
+    const result = updateSupermarket(id, input);
+    if (walkOrderIngredientIds) {
+      const userId = (await getCurrentUser())?.id ?? null;
+      saveWalkCorrection(id, walkOrderIngredientIds, userId);
+    }
     publishShoppingChanged();
     return NextResponse.json(result);
   } catch (e) {
