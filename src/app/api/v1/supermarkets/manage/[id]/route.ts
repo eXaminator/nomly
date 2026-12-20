@@ -24,8 +24,10 @@ const updateSchema = z.object({
   textColor: z.string().nullable().optional(),
   logoScale: z.number().int().nullable().optional(),
   /** A hand-corrected walking order (articles first → last), sent only when
-   *  the "Laufweg" tab was edited. Saved as a new correction. */
+   *  the "Laufweg" tab was edited, with the articles the user moved. Saved as
+   *  a new correction that places only the moved ones. */
   walkOrderIngredientIds: z.array(z.number().int().positive()).optional(),
+  walkOrderMovedIds: z.array(z.number().int().positive()).default([]),
 });
 
 export async function GET(
@@ -51,11 +53,11 @@ export async function PATCH(
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "validation" }, { status: 400 });
   try {
-    const { walkOrderIngredientIds, ...input } = parsed.data;
+    const { walkOrderIngredientIds, walkOrderMovedIds, ...input } = parsed.data;
     const result = updateSupermarket(id, input);
     if (walkOrderIngredientIds) {
       const userId = (await getCurrentUser())?.id ?? null;
-      saveWalkCorrection(id, walkOrderIngredientIds, userId);
+      saveWalkCorrection(id, walkOrderIngredientIds, walkOrderMovedIds, userId);
     }
     publishShoppingChanged();
     return NextResponse.json(result);
