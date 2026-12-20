@@ -3,11 +3,28 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { McpScope } from "@/lib/auth/server";
 import { toToolResult } from "./result";
 import type { NomlyTool } from "./tool";
+import { adminTools } from "./tools/admin";
+import { icalTools } from "./tools/ical";
+import { ingredientTools } from "./tools/ingredients";
+import { masterdataTools } from "./tools/masterdata";
+import { photoTools } from "./tools/photos";
+import { planTools } from "./tools/plan";
 import { recipeTools } from "./tools/recipes";
 import { shoppingTools } from "./tools/shopping";
+import { stapleTools } from "./tools/staples";
 
 /** Every MCP tool nomly offers. */
-export const ALL_TOOLS: readonly NomlyTool[] = [...recipeTools, ...shoppingTools];
+export const ALL_TOOLS: readonly NomlyTool[] = [
+  ...recipeTools,
+  ...photoTools,
+  ...planTools,
+  ...icalTools,
+  ...shoppingTools,
+  ...stapleTools,
+  ...masterdataTools,
+  ...ingredientTools,
+  ...adminTools,
+];
 
 const INSTRUCTIONS = `nomly is a household's cookbook, weekly meal planner and shared shopping list.
 - Recipes have ingredients that reference "articles" (Zutaten/Artikel) with units; tags group recipes.

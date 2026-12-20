@@ -2,7 +2,9 @@ import type { RouteResult } from "./call-route";
 
 /** The subset of an MCP `CallToolResult` the tools produce. */
 export type ToolResult = {
-  content: Array<{ type: "text"; text: string }>;
+  content: Array<
+    { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
+  >;
   isError?: boolean;
 };
 
@@ -13,6 +15,9 @@ export type ToolResult = {
  * failure.
  */
 export function toToolResult(result: RouteResult): ToolResult {
+  if (result.image) {
+    return { content: [{ type: "image", ...result.image }] };
+  }
   const text =
     typeof result.data === "string" ? result.data : JSON.stringify(result.data ?? null);
   if (!result.ok) {

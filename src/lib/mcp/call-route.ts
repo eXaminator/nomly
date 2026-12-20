@@ -19,10 +19,20 @@ export type RouteCall<P extends Record<string, string>> = {
   path: string;
   params?: P;
   query?: Record<string, string | number | boolean | null | undefined>;
+  /** A JSON body. */
   body?: unknown;
+  /** A non-JSON body (e.g. image bytes), sent as-is with its content type. */
+  rawBody?: { data: Uint8Array; contentType: string };
 };
 
-export type RouteResult = { status: number; ok: boolean; data: unknown };
+export type RouteResult = {
+  status: number;
+  ok: boolean;
+  /** The parsed JSON body, the text body, or null (also for an image). */
+  data: unknown;
+  /** An image the route answered with, base64-encoded. */
+  image?: { data: string; mimeType: string };
+};
 
 export async function callRoute<P extends Record<string, string>>(
   handler: RouteHandler<P>,
@@ -34,13 +44,28 @@ export async function callRoute<P extends Record<string, string>>(
   }
   const request = new Request(url, {
     method: call.method,
-    ...(call.body !== undefined
-      ? { body: JSON.stringify(call.body), headers: { "content-type": "application/json" } }
-      : {}),
+    ...(call.rawBody !== undefined
+      ? {
+          body: call.rawBody.data as BodyInit,
+          headers: { "content-type": call.rawBody.contentType },
+        }
+      : call.body !== undefined
+        ? { body: JSON.stringify(call.body), headers: { "content-type": "application/json" } }
+        : {}),
   });
   const response = await (
     handler as (req: Request, ctx: RouteContext<P>) => Promise<Response> | Response
   )(request, { params: Promise.resolve((call.params ?? {}) as P) });
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.ok && contentType.startsWith("image/")) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return {
+      status: response.status,
+      ok: true,
+      data: null,
+      image: { data: bytes.toString("base64"), mimeType: contentType.split(";")[0] },
+    };
+  }
   const text = await response.text();
   let data: unknown = null;
   if (text) {
