@@ -152,7 +152,7 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 
 ### Phase 3 — MCP-Grundgerüst — umgesetzt 2026-12-20
 1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (1.7.31) und `@modelcontextprotocol/server` (2.6.0), exakt gepinnt.
-2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0060` (umnummeriert, weil main zwischenzeitlich `0059_supermarket_walk_correction` bekam) legt nur neue Tabellen an (`jwks`, `oauth_*`).
+2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0061` (umnummeriert, weil main zwischenzeitlich `0059_supermarket_walk_correction` und `0060_walk_correction_moved` bekam) legt nur neue Tabellen an (`jwks`, `oauth_*`).
 3. Seiten und Routen:
    - `/login` reicht die signierte Autorisierungsanfrage (`sig=…`) als `oauth_query` an den Authentik-Login weiter. Nach dem Callback setzt better-auth die Autorisierung fort.
    - `/consent` zeigt Client, Nutzer und Berechtigungen (deutsche Texte in `scope-labels.ts`) und sendet „Erlauben“ bzw. „Ablehnen“ an `/api/auth/oauth2/consent`.
@@ -235,7 +235,7 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
    - Einen Widerruf trotz gültigem Token, auch nach Löschen des Nutzers.
 
    Der Logging-Test in `tests/mcp-sdk.test.ts` prüft, dass keine Argumente in der Logzeile landen.
-7. **Offen:** Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, denn die Migrationen `0059` und `0060` laufen im Entrypoint. Danach Claude.ai und Claude Code gegen Prod verbinden (CIMD und echter Authentik-Rückweg).
+7. **Offen:** Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, denn die Migrationen `0059` bis `0061` laufen im Entrypoint. Danach Claude.ai und Claude Code gegen Prod verbinden (CIMD und echter Authentik-Rückweg).
 
 
 ## Verworfene Alternativen zur Nutzerübernahme

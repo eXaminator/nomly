@@ -94,6 +94,9 @@ export function SupermarketForm({
   } | null>(null);
   const [walkItems, setWalkItems] = React.useState<WalkOrderItem[]>([]);
   const [walkDirty, setWalkDirty] = React.useState(false);
+  const [walkMoved, setWalkMoved] = React.useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [walkError, setWalkError] = React.useState<string | null>(null);
   const [detailError, setDetailError] = React.useState<string | null>(null);
   // Full category list, fetched once on mount — drives the "remaining" counter
@@ -155,7 +158,15 @@ export function SupermarketForm({
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as {
-          items: WalkOrderItem[];
+          items: Array<{
+            ingredientId: number;
+            name: string;
+            categoryName: string | null;
+            strength: number;
+            evidence: number;
+            relation: "observed" | "category" | "inferred" | null;
+            tie: boolean;
+          }>;
           correctedAt: number | null;
         };
       })
@@ -165,6 +176,12 @@ export function SupermarketForm({
           ingredientId: i.ingredientId,
           name: i.name,
           categoryName: i.categoryName,
+          stats: {
+            strength: i.strength,
+            evidence: i.evidence,
+            relation: i.relation,
+            tie: i.tie,
+          },
         }));
         setWalk({ original, correctedAt: body.correctedAt });
         setWalkItems(original);
@@ -216,7 +233,10 @@ export function SupermarketForm({
         orderedCategoryIds: orderedCategories.map((c) => c.categoryId),
         unavailableIngredientIds: unavailableArticles.map((a) => a.id),
         ...(walkDirty
-          ? { walkOrderIngredientIds: walkItems.map((i) => i.ingredientId) }
+          ? {
+              walkOrderIngredientIds: walkItems.map((i) => i.ingredientId),
+              walkOrderMovedIds: [...walkMoved],
+            }
           : {}),
       },
       trimmed.length > 0,
@@ -229,6 +249,7 @@ export function SupermarketForm({
     unavailableArticles,
     walkDirty,
     walkItems,
+    walkMoved,
     onPayloadChange,
   ]);
 
@@ -554,14 +575,18 @@ export function SupermarketForm({
           ) : (
             <WalkOrderEditor
               items={walkItems}
+              original={walk.original}
+              moved={walkMoved}
               correctedAt={walk.correctedAt}
               dirty={walkDirty}
-              onChange={(next) => {
+              onChange={(next, movedId) => {
                 setWalkItems(next);
+                setWalkMoved((prev) => new Set(prev).add(movedId));
                 setWalkDirty(true);
               }}
               onReset={() => {
                 setWalkItems(walk.original);
+                setWalkMoved(new Set());
                 setWalkDirty(false);
               }}
             />

@@ -1096,10 +1096,11 @@ export const ingredientPurchase = sqliteTable(
 
 /**
  * A hand-corrected walking order for one supermarket ("Laufweg" tab in the
- * store's Stammdaten). The learned order treats it as a complete, heavily
- * weighted walk through the store at `created_at`, and discounts everything
- * checked off before it — so the correction is the new starting point and
- * later trips keep refining it (see `lib/shopping/learned-order.ts`).
+ * store's Stammdaten). The learned order treats it as a heavily weighted walk
+ * at `created_at` that places the articles the user moved against the rest
+ * of the list, and discounts older observations of those articles — so the
+ * correction is their new starting point and later trips keep refining it
+ * (see `lib/shopping/learned-order.ts`).
  * Kept as history; only the newest few within the learning window count.
  */
 export const supermarketWalkCorrection = sqliteTable(
@@ -1123,8 +1124,8 @@ export const supermarketWalkCorrection = sqliteTable(
   ],
 );
 
-/** The articles of a {@link supermarketWalkCorrection}, in walking order. A
- *  deleted (or merged-away) article drops out of the correction. */
+/** The list of a {@link supermarketWalkCorrection} as saved, in walking
+ *  order. A deleted (or merged-away) article drops out of the correction. */
 export const supermarketWalkCorrectionItem = sqliteTable(
   "supermarket_walk_correction_item",
   {
@@ -1136,6 +1137,10 @@ export const supermarketWalkCorrectionItem = sqliteTable(
       .notNull()
       .references(() => ingredient.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
+    /** True for the articles the user moved; only those are placed by the
+     *  correction. The rest of the list is kept as the context they were
+     *  placed in. */
+    moved: integer("moved", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     index("supermarket_walk_correction_item_correction_idx").on(
