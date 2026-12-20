@@ -73,33 +73,6 @@ if (!force && !isEmptyDatabase(target)) {
   process.exit(1);
 }
 
-// Users need an email since better-auth owns the user table (migration 0058
-// refuses users without one). Snapshots from before prod recorded emails
-// cannot be migrated — say so up front instead of failing mid-migration.
-{
-  const snap = new Database(seed.db, { readonly: true, fileMustExist: true });
-  try {
-    const cols = (snap.prepare('PRAGMA table_info("user")').all() as Array<{ name: string }>).map(
-      (c) => c.name,
-    );
-    const missing = cols.includes("email")
-      ? (snap.prepare("SELECT count(*) AS c FROM user WHERE email IS NULL OR email = ''").get() as {
-          c: number;
-        }).c
-      : (snap.prepare("SELECT count(*) AS c FROM user").get() as { c: number }).c;
-    if (missing > 0) {
-      console.error(
-        `The dev seed ${seed.db} is too old: ${missing} user(s) have no email, which the ` +
-          "better-auth migration requires. Rebuild it from a current prod dump with " +
-          "`npm run seed:dev:create` (see AGENTS.md).",
-      );
-      process.exit(1);
-    }
-  } finally {
-    snap.close();
-  }
-}
-
 const { snapshotDate } = JSON.parse(readFileSync(seed.meta, "utf8")) as {
   snapshotDate: string;
 };
@@ -157,6 +130,10 @@ if (shiftDays > 0) {
   })();
   db.close();
 }
+
+// A seed from before user emails (pre-0057) gets placeholders, so the
+// better-auth migration can run; the next login fills in the real address.
+execFileSync(process.execPath, ["scripts/dev-db-prepare.mts", target], { stdio: "inherit" });
 
 console.log("→ migrating to head");
 execFileSync(

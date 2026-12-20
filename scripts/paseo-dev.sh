@@ -52,7 +52,7 @@ fi
 # Fail here with one clear message instead of a server that throws on every
 # request. BASE_URL is supplied by this script, the rest must come from the
 # environment or .env.local (loaded the same way the server loads it).
-BASE_URL="${base_url:-${BASE_URL:-}}" node -e '
+env ${base_url:+BASE_URL="$base_url"} node -e '
   require("@next/env").loadEnvConfig(process.cwd(), true, { info() {}, error() {} });
   const missing = ["BASE_URL", "SESSION_SECRET", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]
     .filter((k) => !(process.env[k] || "").trim());
@@ -88,6 +88,8 @@ case "$mode" in
         DATABASE_URL="$db" npm run -s seed
       fi
     fi
+    # Dev DBs from before better-auth: placeholder emails so 0058 can run.
+    node scripts/dev-db-prepare.mts "$db"
     DATABASE_URL="$db" npm run -s migrate
     ;;
   prod)
@@ -109,6 +111,8 @@ case "$mode" in
     # A dump pulled with its -wal holds changes not yet checkpointed into the
     # main file; take them along, or the copy silently misses them.
     if [ -f "$dump-wal" ]; then cp "$dump-wal" "$db-wal"; fi
+    # A dump from before prod recorded emails: placeholders so 0058 can run.
+    node scripts/dev-db-prepare.mts "$db"
     DATABASE_URL="$db" npm run -s migrate
     ;;
   *)
