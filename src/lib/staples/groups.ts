@@ -29,6 +29,8 @@ export type StapleGroupSummary = {
   id: number;
   name: string;
   sortOrder: number;
+  /** Offer only due articles when adding (see `stapleGroup.filterByCadence`). */
+  filterByCadence: boolean;
   itemCount: number;
 };
 
@@ -48,6 +50,7 @@ export type StapleGroupDetail = {
   id: number;
   name: string;
   sortOrder: number;
+  filterByCadence: boolean;
   items: StapleGroupItemDetail[];
 };
 
@@ -85,21 +88,34 @@ export function createGroup(name: string): CreateGroupResult {
 }
 
 export function renameGroup(id: number, name: string): void {
-  const trimmed = name.trim();
-  if (trimmed === "") {
-    throw new StapleGroupError("duplicate_name", "Name darf nicht leer sein");
+  updateGroup(id, { name });
+}
+
+/** Rename a group and/or change its settings; omitted fields stay as they are. */
+export function updateGroup(
+  id: number,
+  patch: { name?: string; filterByCadence?: boolean },
+): void {
+  const set: Partial<typeof stapleGroup.$inferInsert> = {};
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (trimmed === "") {
+      throw new StapleGroupError("duplicate_name", "Name darf nicht leer sein");
+    }
+    const conflict = db
+      .select({ id: stapleGroup.id })
+      .from(stapleGroup)
+      .where(eq(stapleGroup.name, trimmed))
+      .get();
+    if (conflict && conflict.id !== id) {
+      throw new StapleGroupError("duplicate_name", "Name bereits vergeben", 409);
+    }
+    set.name = trimmed;
   }
-  const conflict = db
-    .select({ id: stapleGroup.id })
-    .from(stapleGroup)
-    .where(eq(stapleGroup.name, trimmed))
-    .get();
-  if (conflict && conflict.id !== id) {
-    throw new StapleGroupError("duplicate_name", "Name bereits vergeben", 409);
-  }
+  if (patch.filterByCadence !== undefined) set.filterByCadence = patch.filterByCadence;
   const result = db
     .update(stapleGroup)
-    .set({ name: trimmed, updatedAt: sql`unixepoch()` })
+    .set({ ...set, updatedAt: sql`unixepoch()` })
     .where(eq(stapleGroup.id, id))
     .run();
   if (result.changes === 0) {
@@ -113,6 +129,7 @@ export function listGroups(): StapleGroupSummary[] {
       id: stapleGroup.id,
       name: stapleGroup.name,
       sortOrder: stapleGroup.sortOrder,
+      filterByCadence: stapleGroup.filterByCadence,
     })
     .from(stapleGroup)
     .orderBy(asc(stapleGroup.sortOrder), asc(stapleGroup.name))
@@ -158,6 +175,7 @@ export function getGroup(id: number): StapleGroupDetail | null {
     id: head.id,
     name: head.name,
     sortOrder: head.sortOrder,
+    filterByCadence: head.filterByCadence,
     items,
   };
 }

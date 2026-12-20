@@ -114,6 +114,12 @@ if (shiftDays > 0) {
       db.prepare("UPDATE shopping_item_skip SET skipped_on = date(skipped_on, ?)").run(days);
     }
     db.prepare("UPDATE ingredient_purchase SET purchased_at = purchased_at + ?").run(seconds);
+    // A purchase's meal source keeps the meal's date — move it with the plan.
+    if (hasTable("ingredient_purchase_source")) {
+      db.prepare(
+        "UPDATE ingredient_purchase_source SET meal_date = date(meal_date, ?) WHERE meal_date IS NOT NULL",
+      ).run(days);
+    }
     // Walk corrections must keep their place among the purchases they
     // supersede. Guarded: seeds from before the table existed have none.
     if (hasTable("supermarket_walk_correction")) {

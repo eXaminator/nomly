@@ -1,6 +1,12 @@
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.ts";
-import { ingredientPurchase } from "../../db/schema.ts";
+import {
+  ingredientPurchase,
+  ingredientPurchaseSource,
+  shoppingItemAmount,
+  shoppingItemSource,
+  shoppingItemStapleSource,
+} from "../../db/schema.ts";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Either the top-level `db` or a transaction handle — both expose the same
@@ -22,6 +28,9 @@ type Db = typeof db | Tx;
  * foreign key. `userId` is who checked it off (null when unknown) — the
  * learned order trusts a sequence by one person more than pairs interleaved
  * from two people who split up; it must also be an existing user id or null.
+ *
+ * The item's contributions at this moment are stored with the purchase as its
+ * source (see {@link recordPurchaseSources}).
  */
 export function recordPurchaseForCheck(
   handle: Db,
@@ -35,7 +44,7 @@ export function recordPurchaseForCheck(
     .delete(ingredientPurchase)
     .where(eq(ingredientPurchase.shoppingItemId, itemId))
     .run();
-  handle
+  const purchaseId = handle
     .insert(ingredientPurchase)
     .values({
       ingredientId,
@@ -44,7 +53,57 @@ export function recordPurchaseForCheck(
       supermarketId,
       userId,
     })
-    .run();
+    .returning({ id: ingredientPurchase.id })
+    .all()[0].id;
+  recordPurchaseSources(handle, purchaseId, itemId);
+}
+
+/**
+ * Snapshot why item `itemId` was on the list onto purchase `purchaseId`: one
+ * `meal` row per planned-meal contribution, one `staple` row per staple-group
+ * contribution, and one `manual` row when it has manual amounts — or when it
+ * has no contribution at all (added by hand without an amount, or from the
+ * due-soon suggestions). Migration 0062 backfills with the same rules.
+ */
+export function recordPurchaseSources(
+  handle: Db,
+  purchaseId: number,
+  itemId: number,
+): void {
+  const meals = handle
+    .select({
+      mealPlanId: shoppingItemSource.mealPlanId,
+      recipeId: shoppingItemSource.recipeId,
+      recipeTitle: shoppingItemSource.recipeTitle,
+      mealDate: shoppingItemSource.mealDate,
+    })
+    .from(shoppingItemSource)
+    .where(eq(shoppingItemSource.itemId, itemId))
+    .all();
+  const staples = handle
+    .select({
+      stapleGroupId: shoppingItemStapleSource.stapleGroupId,
+      stapleGroupName: shoppingItemStapleSource.stapleGroupName,
+    })
+    .from(shoppingItemStapleSource)
+    .where(eq(shoppingItemStapleSource.itemId, itemId))
+    .all();
+  const hasManual =
+    handle
+      .select({ id: shoppingItemAmount.id })
+      .from(shoppingItemAmount)
+      .where(eq(shoppingItemAmount.itemId, itemId))
+      .limit(1)
+      .all().length > 0;
+
+  const rows: Array<typeof ingredientPurchaseSource.$inferInsert> = [
+    ...meals.map((m) => ({ purchaseId, kind: "meal" as const, ...m })),
+    ...staples.map((g) => ({ purchaseId, kind: "staple" as const, ...g })),
+  ];
+  if (hasManual || rows.length === 0) {
+    rows.push({ purchaseId, kind: "manual" });
+  }
+  handle.insert(ingredientPurchaseSource).values(rows).run();
 }
 
 /**

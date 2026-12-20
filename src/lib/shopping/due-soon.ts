@@ -6,7 +6,10 @@ import {
   ingredientPurchase,
   shoppingItem,
 } from "../../db/schema.ts";
-import { loadPurchaseStats } from "../ingredients/purchase-stats.ts";
+import {
+  loadPurchaseStats,
+  type IngredientPurchaseStats,
+} from "../ingredients/purchase-stats.ts";
 import { upsertShoppingItemForIngredient } from "./itemUpsert.ts";
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
@@ -32,6 +35,27 @@ export type DueSoonPreview = {
 };
 
 /**
+ * When an article is next due by its buying cadence: last purchase + average
+ * gap. `due` = that falls within the next `withinDays` days (or is already
+ * past). Null while there is no average yet (fewer than 3 purchase days).
+ */
+export function cadenceDue(
+  stats: IngredientPurchaseStats,
+  withinDays: number,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): { nextDueAt: number; dueInDays: number; due: boolean } | null {
+  if (stats.lastPurchasedAt == null || stats.averageIntervalDays == null) return null;
+  const nextDueAt = Math.round(
+    stats.lastPurchasedAt + stats.averageIntervalDays * SECONDS_PER_DAY,
+  );
+  return {
+    nextDueAt,
+    dueInDays: Math.round((nextDueAt - nowSeconds) / SECONDS_PER_DAY),
+    due: nextDueAt <= nowSeconds + withinDays * SECONDS_PER_DAY,
+  };
+}
+
+/**
  * Ingredients whose predicted next purchase falls within the next
  * `withinDays` days (or is already overdue), based on their recorded buying
  * cadence. Only ingredients with an established average (≥ 3 purchases) can
@@ -51,21 +75,17 @@ export function previewDueSoonIngredients(
   if (purchasedIds.length === 0) return [];
 
   const stats = loadPurchaseStats(purchasedIds);
-  const threshold = nowSeconds + withinDays * SECONDS_PER_DAY;
 
   const due: Array<Omit<DueSoonItem, "ingredientName" | "categoryName">> = [];
   for (const [ingredientId, s] of stats) {
-    if (s.lastPurchasedAt == null || s.averageIntervalDays == null) continue;
-    const nextDueAt = Math.round(
-      s.lastPurchasedAt + s.averageIntervalDays * SECONDS_PER_DAY,
-    );
-    if (nextDueAt > threshold) continue;
+    const d = cadenceDue(s, withinDays, nowSeconds);
+    if (!d?.due) continue;
     due.push({
       ingredientId,
-      lastPurchasedAt: s.lastPurchasedAt,
-      averageIntervalDays: s.averageIntervalDays,
-      nextDueAt,
-      dueInDays: Math.round((nextDueAt - nowSeconds) / SECONDS_PER_DAY),
+      lastPurchasedAt: s.lastPurchasedAt!,
+      averageIntervalDays: s.averageIntervalDays!,
+      nextDueAt: d.nextDueAt,
+      dueInDays: d.dueInDays,
     });
   }
   if (due.length === 0) return [];

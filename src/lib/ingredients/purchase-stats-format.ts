@@ -1,5 +1,3 @@
-import type { IngredientPurchaseStats } from "./purchase-stats.ts";
-
 const dateFmt = new Intl.DateTimeFormat("de-DE", {
   day: "2-digit",
   month: "2-digit",
@@ -41,18 +39,4 @@ export function formatAverageInterval(averageIntervalDays: number): string {
     maximumFractionDigits: 1,
   }).format(rounded);
   return `alle ${num} Tage`;
-}
-
-/**
- * Compact one-line summary used in the ingredient list column. Returns null
- * when the ingredient has never been bought (nothing to show).
- */
-export function formatPurchaseStatsShort(
-  stats: IngredientPurchaseStats,
-  nowMs: number = Date.now(),
-): string | null {
-  if (stats.lastPurchasedAt == null) return null;
-  const last = formatLastPurchasedRelative(stats.lastPurchasedAt, nowMs);
-  if (stats.averageIntervalDays == null) return last;
-  return `${last} · ${formatAverageInterval(stats.averageIntervalDays)}`;
 }

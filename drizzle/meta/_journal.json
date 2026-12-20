@@ -435,6 +435,20 @@
       "when": 1797793247447,
       "tag": "0061_better_auth_oauth_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1797796371955,
+      "tag": "0062_purchase_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1797797538190,
+      "tag": "0063_staple_group_cadence_filter",
+      "breakpoints": true
     }
   ]
 }

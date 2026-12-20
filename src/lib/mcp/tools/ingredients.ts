@@ -5,6 +5,7 @@ import { GET as aliasCollisionsRoute } from "@/app/api/v1/ingredients/alias-coll
 import { GET as mergeProposalsRoute } from "@/app/api/v1/ingredients/merge-proposals/route";
 import { GET as similarRoute } from "@/app/api/v1/ingredients/similar/route";
 import { GET as usageRoute } from "@/app/api/v1/ingredients/usage/route";
+import { GET as purchasesRoute } from "@/app/api/v1/ingredients/purchases/route";
 import { POST as checkRoute } from "@/app/api/v1/ingredients/check/route";
 import { POST as matchRoute } from "@/app/api/v1/ingredients/match/route";
 import { POST as parseRoute } from "@/app/api/v1/ingredients/parse/route";
@@ -212,6 +213,28 @@ export const ingredientTools = [
         method: "GET",
         path: "/api/v1/ingredients/usage",
         query: { name },
+      }),
+  }),
+  defineTool({
+    name: "ingredient_purchases",
+    title: "Kaufhistorie eines Artikels",
+    description:
+      "An article's buying history: every recorded purchase (a check-off on the shopping list), " +
+      "newest first, with `gapDays` (days since the previous purchase day; same-day check-offs " +
+      "count once), store, who checked it off and `sources` — why it was on the list: `meal` " +
+      "(planned meal, with recipe title and meal date), `staple` (staple group) or `manual`; " +
+      "empty = unknown (recorded before sources were). `stats` holds the cadence: purchase " +
+      "count, last purchase and, from 3 purchase days on, average/min/max gap in days. " +
+      "Returns `{ ingredient, stats, purchases }`.",
+    scope: "nomly:read",
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({ id: id.describe("Article id.") }),
+    covers: ["GET /ingredients/purchases"],
+    run: ({ id }) =>
+      callRoute(purchasesRoute, {
+        method: "GET",
+        path: "/api/v1/ingredients/purchases",
+        query: { id },
       }),
   }),
   defineTool({

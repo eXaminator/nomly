@@ -39,11 +39,8 @@ import {
 } from "../impact-section";
 import { computeRenamePairs } from "../rename-pairs";
 import type { EditFormProps } from "../list-shell";
-import {
-  formatAverageInterval,
-  formatLastPurchasedRelative,
-  formatPurchaseDate,
-} from "@/lib/ingredients/purchase-stats-format";
+import type { IngredientPurchaseStats } from "@/lib/ingredients/purchase-stats";
+import { PurchaseHistoryPanel } from "@/components/ingredients/purchase-cadence";
 
 export type IngredientItem = {
   id: number;
@@ -78,11 +75,7 @@ export type IngredientItem = {
   excludedSupermarkets: Array<{ id: number; name: string }>;
   recipeRefCount: number;
   /** Buying cadence derived from recorded purchases (check-offs). */
-  purchaseStats: {
-    lastPurchasedAt: number | null;
-    purchaseCount: number;
-    averageIntervalDays: number | null;
-  };
+  purchaseStats: IngredientPurchaseStats;
 };
 
 const DIET_OPTIONS = [
@@ -331,7 +324,7 @@ export function IngredientForm({
         onChange={setExcludedSupermarkets}
       />
 
-      {item ? <PurchaseStatsPanel stats={item.purchaseStats} /> : null}
+      {item ? <PurchaseStatsPanel id={item.id} stats={item.purchaseStats} /> : null}
     </div>
   );
 
@@ -412,43 +405,21 @@ export function IngredientForm({
 }
 
 /**
- * Read-only "Einkaufsstatistik" panel shown in the ingredient detail drawer.
- * Surfaces when the article was last bought (checked off on a shopping list)
- * and — once at least three purchases are on record — the average buying
- * interval. Nothing is shown for never-bought articles beyond a hint.
+ * Read-only "Einkaufsstatistik" panel shown in the ingredient detail drawer:
+ * last purchase, buying cadence (average and span, as a chart) and every
+ * purchase with its source.
  */
 function PurchaseStatsPanel({
+  id,
   stats,
 }: {
+  id: number;
   stats: IngredientItem["purchaseStats"];
 }) {
   return (
     <div className="flex flex-col gap-2">
       <Label>Einkaufsstatistik</Label>
-      {stats.lastPurchasedAt == null ? (
-        <p className="text-xs text-[var(--color-muted-fg)]">
-          Noch nie eingekauft. Sobald der Artikel auf einer Einkaufsliste
-          abgehakt wird, erscheint hier, wann er zuletzt gekauft wurde.
-        </p>
-      ) : (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-[var(--color-muted-fg)]">Zuletzt gekauft</dt>
-          <dd>
-            {formatPurchaseDate(stats.lastPurchasedAt)}{" "}
-            <span className="text-[var(--color-muted-fg)]">
-              ({formatLastPurchasedRelative(stats.lastPurchasedAt)})
-            </span>
-          </dd>
-          <dt className="text-[var(--color-muted-fg)]">Gekauft</dt>
-          <dd>{stats.purchaseCount}×</dd>
-          {stats.averageIntervalDays != null ? (
-            <>
-              <dt className="text-[var(--color-muted-fg)]">Im Schnitt</dt>
-              <dd>{formatAverageInterval(stats.averageIntervalDays)}</dd>
-            </>
-          ) : null}
-        </dl>
-      )}
+      <PurchaseHistoryPanel ingredientId={id} stats={stats} />
     </div>
   );
 }

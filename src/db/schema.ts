@@ -1095,6 +1095,46 @@ export const ingredientPurchase = sqliteTable(
 );
 
 /**
+ * Why a purchase was on the list: a snapshot of the checked-off item's
+ * contributions at check time, one row per contribution — a planned meal
+ * (`meal`), a staple group (`staple`) or a manual amount (`manual`; also an
+ * item with no contribution at all, e.g. added without an amount). Written
+ * with the purchase and dropped with it (cascade), so it stays readable after
+ * the item, meal or group is gone. Purchases recorded before this table
+ * existed mostly have no rows (unknown source).
+ *
+ * Recipe / meal / group links are soft (SET NULL); the titles and the meal
+ * date are snapshots. Nothing reads this for the buying cadence yet — it is
+ * provenance, shown per purchase.
+ */
+export const ingredientPurchaseSource = sqliteTable(
+  "ingredient_purchase_source",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    purchaseId: integer("purchase_id")
+      .notNull()
+      .references(() => ingredientPurchase.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["meal", "staple", "manual"] }).notNull(),
+    mealPlanId: integer("meal_plan_id").references(() => mealPlan.id, {
+      onDelete: "set null",
+    }),
+    recipeId: integer("recipe_id").references(() => recipe.id, {
+      onDelete: "set null",
+    }),
+    /** Snapshot of the recipe title (meal sources). */
+    recipeTitle: text("recipe_title"),
+    /** Snapshot of the meal's date, ISO YYYY-MM-DD (meal sources). */
+    mealDate: text("meal_date"),
+    stapleGroupId: integer("staple_group_id").references(() => stapleGroup.id, {
+      onDelete: "set null",
+    }),
+    /** Snapshot of the staple group's name (staple sources). */
+    stapleGroupName: text("staple_group_name"),
+  },
+  (t) => [index("ingredient_purchase_source_purchase_idx").on(t.purchaseId)],
+);
+
+/**
  * A hand-corrected walking order for one supermarket ("Laufweg" tab in the
  * store's Stammdaten). The learned order treats it as a heavily weighted walk
  * at `created_at` that places the articles the user moved against the rest
@@ -1155,6 +1195,14 @@ export const stapleGroup = sqliteTable("staple_group", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /**
+   * "Nach Kaufrhythmus filtern": when adding this list to the shopping list,
+   * only articles that are due by their buying cadence (or have too little
+   * history to tell) are offered; the rest sit behind "alle anzeigen".
+   */
+  filterByCadence: integer("filter_by_cadence", { mode: "boolean" })
+    .notNull()
+    .default(false),
   createdAt: integer("created_at").notNull().default(now),
   updatedAt: integer("updated_at").notNull().default(now),
 });

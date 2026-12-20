@@ -6,6 +6,7 @@ import { Check, Pencil, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { NewIngredientsDialog } from "@/components/recipes/new-ingredients-dialog";
 import { IngredientRow } from "@/components/recipes/ingredient-row";
 import type { DraftIngredient } from "@/components/recipes/types";
@@ -91,6 +92,10 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
   const [name, setName] = React.useState(initial.name);
   const [editingName, setEditingName] = React.useState(false);
   const [renameBusy, setRenameBusy] = React.useState(false);
+  const [filterByCadence, setFilterByCadence] = React.useState(initial.filterByCadence);
+  const [filterBusy, setFilterBusy] = React.useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  React.useEffect(() => setFilterByCadence(initial.filterByCadence), [initial]);
 
   const initialRows = React.useMemo(
     () => initial.items.map(fromDetail),
@@ -377,6 +382,27 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
     }
   }
 
+  /** Saved right away — a setting, not part of the item editor's draft. */
+  async function saveFilterByCadence(next: boolean) {
+    setFilterByCadence(next);
+    setFilterBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/staple-groups/${initial.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ filterByCadence: next }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      router.refresh();
+    } catch (e) {
+      setFilterByCadence(!next);
+      setError(e instanceof Error ? e.message : "Fehler");
+    } finally {
+      setFilterBusy(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-2">
@@ -431,6 +457,24 @@ export function StapleGroupDetailClient({ initial, units }: Props) {
       {error ? (
         <p className="text-sm text-[var(--color-danger)]">{error}</p>
       ) : null}
+
+      <label className="flex cursor-pointer items-start justify-between gap-4 rounded-[var(--radius)] border border-[var(--color-border)] p-3">
+        <span className="flex flex-col gap-0.5">
+          <span className="text-sm font-medium">Nach Kaufrhythmus filtern</span>
+          <span className="text-xs text-[var(--color-muted-fg)]">
+            Beim Hinzufügen zur Einkaufsliste werden nur Artikel vorgeschlagen,
+            die laut Kaufrhythmus bald fällig sind — und solche, für die es
+            noch zu wenige Käufe gibt (mit dem letzten Kaufdatum). Der Rest
+            bleibt über „Alle anzeigen“ erreichbar.
+          </span>
+        </span>
+        <Switch
+          checked={filterByCadence}
+          onCheckedChange={(v) => void saveFilterByCadence(v)}
+          disabled={filterBusy}
+          aria-label="Nach Kaufrhythmus filtern"
+        />
+      </label>
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium uppercase tracking-wider text-[var(--color-muted-fg)]">

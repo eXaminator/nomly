@@ -298,6 +298,15 @@ describe("MCP shopping + staple tools", { timeout: 120_000 }, () => {
     expect((await callTool("staple_groups_manage", { action: "rename" })).isError).toBe(true);
     const renamed = await callTool("staple_groups_manage", { action: "rename", id: groupId, name: "MCP-Basis" });
     expect(renamed.isError).toBeFalsy();
+    expect((await callTool("staple_groups_manage", { action: "update", id: groupId })).isError).toBe(true);
+    const filtered = await callTool("staple_groups_manage", {
+      action: "update",
+      id: groupId,
+      filterByCadence: true,
+    });
+    expect(filtered.isError).toBeFalsy();
+    const fetched = await callTool("staple_groups_get", { id: groupId });
+    expect(fetched.json).toMatchObject({ name: "MCP-Basis", filterByCadence: true });
     const reorder = await callTool("staple_groups_manage", { action: "reorder", order: [other.id, groupId] });
     expect(reorder.isError).toBeFalsy();
 

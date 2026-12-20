@@ -78,6 +78,8 @@ describe("loadPurchaseStats", () => {
       lastPurchasedAt: null,
       purchaseCount: 0,
       averageIntervalDays: null,
+      minIntervalDays: null,
+      maxIntervalDays: null,
     });
   });
 
@@ -91,6 +93,8 @@ describe("loadPurchaseStats", () => {
     expect(stats.purchaseCount).toBe(2);
     expect(stats.lastPurchasedAt).toBe(now);
     expect(stats.averageIntervalDays).toBeNull();
+    expect(stats.minIntervalDays).toBeNull();
+    expect(stats.maxIntervalDays).toBeNull();
   });
 
   it("computes the mean interval once 3+ purchases exist", async () => {
@@ -105,6 +109,9 @@ describe("loadPurchaseStats", () => {
     expect(stats.purchaseCount).toBe(3);
     expect(stats.lastPurchasedAt).toBe(now);
     expect(stats.averageIntervalDays).toBeCloseTo(10.5, 5);
+    // Gaps 7 and 14 days: the span the average sits in.
+    expect(stats.minIntervalDays).toBeCloseTo(7, 5);
+    expect(stats.maxIntervalDays).toBeCloseTo(14, 5);
   });
 
   it("collapses multiple same-day purchases into one", async () => {
@@ -199,6 +206,80 @@ describe("purchase recording via patchItem", () => {
     expect(deletedIds).toContain(itemId);
     // History survives the item deletion.
     expect(getPurchaseStats(id).purchaseCount).toBe(1);
+  });
+});
+
+describe("purchase sources", () => {
+  async function sourcesOf(ingredientId: number) {
+    const { getPurchaseHistory } = await import("@/lib/ingredients/purchase-history");
+    return getPurchaseHistory(ingredientId)!.purchases.map((p) => p.sources);
+  }
+
+  it("records a manual source for an item added by hand", async () => {
+    const { addManualItem, patchItem } = await import("@/lib/shopping/items");
+    const id = await makeIngredient("Spüli");
+    const itemId = addManualItem({ ingredientId: id }).item.id;
+    patchItem(itemId, { checked: true });
+    expect(await sourcesOf(id)).toEqual([[{ kind: "manual" }]]);
+  });
+
+  it("snapshots meal and staple contributions, and survives the item", async () => {
+    const { addManualItem, patchItem } = await import("@/lib/shopping/items");
+    const { db } = await import("@/db");
+    const { shoppingItem, shoppingItemSource, shoppingItemStapleSource } = await import(
+      "@/db/schema"
+    );
+    const id = await makeIngredient("Sahne");
+    const itemId = addManualItem({ ingredientId: id }).item.id;
+    db.insert(shoppingItemSource)
+      .values({ itemId, recipeTitle: "Lasagne", mealDate: "2026-12-24" })
+      .run();
+    db.insert(shoppingItemStapleSource)
+      .values({ itemId, stapleGroupName: "Wocheneinkauf" })
+      .run();
+    patchItem(itemId, { checked: true });
+    const { eq } = await import("drizzle-orm");
+    db.delete(shoppingItem).where(eq(shoppingItem.id, itemId)).run();
+
+    expect(await sourcesOf(id)).toEqual([
+      [
+        {
+          kind: "meal",
+          mealPlanId: null,
+          recipeId: null,
+          recipeTitle: "Lasagne",
+          mealDate: "2026-12-24",
+        },
+        { kind: "staple", stapleGroupId: null, stapleGroupName: "Wocheneinkauf" },
+      ],
+    ]);
+  });
+
+  it("re-checking replaces the sources instead of piling them up", async () => {
+    const { addManualItem, patchItem } = await import("@/lib/shopping/items");
+    const { db } = await import("@/db");
+    const { ingredientPurchaseSource } = await import("@/db/schema");
+    const id = await makeIngredient("Senf");
+    const itemId = addManualItem({ ingredientId: id }).item.id;
+    patchItem(itemId, { checked: true });
+    patchItem(itemId, { checked: false });
+    patchItem(itemId, { checked: true });
+    expect(await sourcesOf(id)).toEqual([[{ kind: "manual" }]]);
+    expect(db.select().from(ingredientPurchaseSource).all()).toHaveLength(1);
+  });
+
+  it("lists purchases newest first with the gap to the previous purchase day", async () => {
+    const { getPurchaseHistory } = await import("@/lib/ingredients/purchase-history");
+    const id = await makeIngredient("Brot");
+    const now = 1_800_000_000;
+    await seedPurchase(id, now - 10 * DAY);
+    await seedPurchase(id, now - 3 * DAY);
+    await seedPurchase(id, now);
+    const h = getPurchaseHistory(id)!;
+    expect(h.purchases.map((p) => p.gapDays)).toEqual([3, 7, null]);
+    expect(h.purchases.every((p) => p.sources.length === 0)).toBe(true);
+    expect(h.stats.minIntervalDays).toBeCloseTo(3, 5);
+    expect(h.stats.maxIntervalDays).toBeCloseTo(7, 5);
   });
 });
 
