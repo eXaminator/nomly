@@ -470,7 +470,9 @@ export const masterdataTools = [
     description:
       "Apply one change to many records at once (up to 500 `ids`). Kinds and their `data` fields: " +
       "ingredient {patch: {defaultCategoryId?: number|null, dietaryClass?: 'vegan'|'vegetarian'|'meat'|null, " +
-      "excludeFromShoppingList?: boolean, addExcludedSupermarketIds?: number[], " +
+      "excludeFromShoppingList?: boolean, isEquipment?: boolean, defaultUnitId?: number|null, " +
+      "defaultUnitDisplay?: string|null (unit alias spelling, only together with defaultUnitId), " +
+      "addExcludedSupermarketIds?: number[], " +
       "removeExcludedSupermarketIds?: number[]}}; category {addToSupermarketIds?: number[], " +
       "removeFromSupermarketIds?: number[]} (puts the categories into / takes them out of those stores' " +
       "aisle order); supermarket {addCategoryIds?: number[], removeCategoryIds?: number[]}. At least " +
