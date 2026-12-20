@@ -32,9 +32,12 @@ and you've backed up everything.
 npm install
 cp .env.example .env.local   # point OIDC_ISSUER at a real IdP for the login flow
 npm run db:generate           # regenerate migrations if you've edited the schema
-npm run db:migrate            # apply migrations to ./data/nomly.db
-npm run dev                   # boots the custom server on :3000
+npm run dev                   # prepares + migrates the dev DB, boots the custom server on :3000
 ```
+
+On a host that exposes a port range to the browser (`DEV_PORT_RANGE`, `DEV_PUBLIC_HOST`
+— e.g. under Paseo), the dev server uses its assigned port from that range, binds
+`0.0.0.0` and serves itself under `http://$DEV_PUBLIC_HOST:<port>`; see `.env.example`.
 
 `npm test` runs the Vitest suite. `npm run typecheck` and `npm run lint`
 mirror what CI checks.

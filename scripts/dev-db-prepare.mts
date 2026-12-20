@@ -13,8 +13,8 @@
  * and then replaces the placeholder with the real address.
  *
  * Does nothing for a database that is already past 0058, empty or new. Called
- * by scripts/paseo-dev.sh and seed:dev:load before migrating; never by the
- * Docker entrypoint.
+ * by `npm run dev` (scripts/dev-db-setup.mts, its predev) and seed:dev:load
+ * before migrating; never by the Docker entrypoint.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

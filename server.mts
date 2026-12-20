@@ -1,6 +1,8 @@
 import nextEnv from "@next/env";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { planListen } from "./src/lib/dev-listen.ts";
+
 // Next.js expects AsyncLocalStorage on globalThis (its own CLI sets this up
 // before loading the app). When booting from a custom server entry point we
 // have to do it ourselves.
@@ -8,7 +10,27 @@ import { AsyncLocalStorage } from "node:async_hooks";
   AsyncLocalStorage;
 
 const dev = process.env.NODE_ENV !== "production";
+
+// Port, bind address and — in development — the URL the browser uses. Set
+// BASE_URL before .env.local is loaded so the derived URL wins over it (see
+// src/lib/dev-listen.ts).
+const listen = await planListen(process.env, dev).catch((err: Error) => {
+  console.error(err.message);
+  process.exit(1);
+});
+if (dev && listen.publicUrl) process.env.BASE_URL = listen.publicUrl;
+
 nextEnv.loadEnvConfig(process.cwd(), dev);
+
+if (dev) {
+  // Fail at start with one clear message instead of on every request.
+  const missing = ["BASE_URL", "SESSION_SECRET", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]
+    .filter((k) => !(process.env[k] ?? "").trim());
+  if (missing.length > 0) {
+    console.error(`Missing required environment: ${missing.join(", ")} — put them in .env.local (see .env.example).`);
+    process.exit(1);
+  }
+}
 
 async function main() {
   const { createServer } = await import("node:http");
@@ -24,8 +46,7 @@ async function main() {
     "./src/lib/shopping/realtime.ts"
   );
 
-  const port = parseInt(process.env.PORT ?? "3000", 10);
-  const hostname = process.env.HOSTNAME ?? "0.0.0.0";
+  const { port, hostname } = listen;
 
   const app = next({ dev, hostname, port });
   const handle = app.getRequestHandler();
@@ -136,8 +157,8 @@ async function main() {
   });
 
   server.listen(port, hostname, () => {
-    const proto = process.env.BASE_URL?.startsWith("https") ? "https" : "http";
-    console.log(`> nomly listening at ${proto}://${hostname}:${port}`);
+    console.log(`> nomly listening on ${hostname}:${port}`);
+    if (dev && process.env.BASE_URL) console.log(`> open ${process.env.BASE_URL}`);
   });
 
   // Shopping-list sweeper: removes items checked off > 24h ago. Runs once at
