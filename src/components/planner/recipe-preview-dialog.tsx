@@ -212,20 +212,37 @@ function PreviewContent({
       : `/rezepte/${recipe.id}`
     : null;
 
+  // With a photo, it fills the top of the dialog edge to edge and the title
+  // bar floats over it on a darkened, blurred band — which then keeps
+  // overlaying the content as it scrolls underneath.
+  const photo = recipe?.photoPath ? `/api/v1/${recipe.photoPath}` : null;
+  const onPhoto = photo != null;
+  const barButton = cn("size-9", onPhoto && "text-white hover:bg-white/15");
+
   return (
     <TooltipProvider>
       {/* Window-style title bar: list navigation left, the recipe title in
           the middle, "Vollansicht" + close at the right edge. Every control
           is the same 36px ghost icon button, so they share one centre line.
-          Sticky on phones, where the whole dialog scrolls. */}
-      <div className="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-[var(--color-border)] bg-[var(--color-card)] px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:static sm:py-2">
+          Sticky on phones, where the whole dialog scrolls. Over a photo it is
+          taken out of the flow: `fixed` pins it to the dialog in both
+          layouts (the phone dialog is the viewport; from sm up the dialog's
+          transform makes it the containing block). */}
+      <div
+        className={cn(
+          "z-10 flex shrink-0 items-center gap-1 border-b px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-2",
+          onPhoto
+            ? "fixed inset-x-0 top-0 border-white/10 bg-black/45 text-white backdrop-blur-md"
+            : "sticky top-0 border-[var(--color-border)] bg-[var(--color-card)] sm:static",
+        )}
+      >
         {entries.length > 1 ? (
           <>
             <IconTooltip label="Vorheriges Rezept (←)">
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-9"
+                className={barButton}
                 aria-label="Vorheriges Rezept"
                 disabled={!hasPrev}
                 onClick={() => go(-1)}
@@ -234,7 +251,10 @@ function PreviewContent({
               </Button>
             </IconTooltip>
             <span
-              className="min-w-12 text-center text-sm tabular-nums text-[var(--color-muted-fg)]"
+              className={cn(
+                "min-w-12 text-center text-sm tabular-nums",
+                onPhoto ? "text-white/75" : "text-[var(--color-muted-fg)]",
+              )}
               aria-live="polite"
             >
               {index + 1} / {entries.length}
@@ -243,7 +263,7 @@ function PreviewContent({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-9"
+                className={barButton}
                 aria-label="Nächstes Rezept"
                 disabled={!hasNext}
                 onClick={() => go(1)}
@@ -251,7 +271,13 @@ function PreviewContent({
                 <ChevronRight />
               </Button>
             </IconTooltip>
-            <span className="mx-1 h-5 w-px shrink-0 bg-[var(--color-border)]" aria-hidden />
+            <span
+              className={cn(
+                "mx-1 h-5 w-px shrink-0",
+                onPhoto ? "bg-white/25" : "bg-[var(--color-border)]",
+              )}
+              aria-hidden
+            />
           </>
         ) : null}
         <DialogTitle
@@ -267,7 +293,7 @@ function PreviewContent({
         </DialogTitle>
         {fullViewHref ? (
           <IconTooltip label="Vollansicht">
-            <Button asChild variant="ghost" size="icon" className="size-9">
+            <Button asChild variant="ghost" size="icon" className={barButton}>
               <Link href={fullViewHref} aria-label="Vollansicht">
                 <Maximize2 />
               </Link>
@@ -276,14 +302,26 @@ function PreviewContent({
         ) : null}
         <IconTooltip label="Schließen">
           <DialogClose asChild>
-            <Button variant="ghost" size="icon" className="size-9" aria-label="Schließen">
+            <Button variant="ghost" size="icon" className={barButton} aria-label="Schließen">
               <X />
             </Button>
           </DialogClose>
         </IconTooltip>
       </div>
-      <DialogBody className="py-6">
+      <DialogBody className={cn("py-6", onPhoto && "pt-0")}>
         <div ref={bodyRef} />
+        {photo ? (
+          // Full-bleed: cancels the body's side padding.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={photo}
+            alt=""
+            className={cn(
+              "-mx-6 mb-6 block h-64 w-[calc(100%+3rem)] max-w-none object-cover transition-opacity sm:h-80",
+              isStale && "opacity-50",
+            )}
+          />
+        ) : null}
         {error ? (
           <p className="text-sm text-[var(--color-muted-fg)]">{error}</p>
         ) : !recipe ? null : (
@@ -301,6 +339,7 @@ function PreviewContent({
               showEdit
               // The title lives in the dialog's title bar.
               showTitle={false}
+              showPhoto={false}
               className=""
               onNeedsUpdateChanged={() => setReloadKey((k) => k + 1)}
             />

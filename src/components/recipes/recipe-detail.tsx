@@ -68,6 +68,7 @@ export function RecipeDetail({
   chosenIngredientIds,
   showEdit,
   showTitle = true,
+  showPhoto = true,
   mealDate = null,
   onNeedsUpdateChanged,
   className = "mx-auto max-w-4xl",
@@ -88,6 +89,9 @@ export function RecipeDetail({
   /** When false, the recipe-name heading is hidden — used by the embed view
    *  where the surrounding chrome (e.g. the HA popup header) already shows it. */
   showTitle?: boolean;
+  /** When false, the photo is left out — the preview dialog shows it
+   *  full-bleed under its title bar instead. */
+  showPhoto?: boolean;
   /** Called after the needs-update toggle wrote — lets a client-side host
    *  (the preview dialog) reload, where `router.refresh()` does not reach. */
   onNeedsUpdateChanged?: () => void;
@@ -206,7 +210,7 @@ export function RecipeDetail({
           className="mt-6"
         />
 
-        {recipe.photoPath ? (
+        {showPhoto && recipe.photoPath ? (
           <div className="mt-6 overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)]">
             {/* Capped at ~18rem so the title + ingredients stay visible above
                 the fold on a typical laptop viewport. `object-cover` crops to
