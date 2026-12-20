@@ -3,7 +3,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 
 import { hasActiveGrant } from "@/lib/auth/connected-apps";
 import { runAsPrincipal } from "@/lib/auth/principal";
-import { getAuth, mcpResource } from "@/lib/auth/server";
+import { getAuth, mcpAvailable, mcpResource } from "@/lib/auth/server";
 import { logMcpRejected } from "./log";
 import { buildMcpServer } from "./server";
 
@@ -49,6 +49,15 @@ let handler: Handler | undefined;
  */
 export function mcpHandler(): Handler {
   if (handler) return handler;
+  if (!mcpAvailable()) {
+    // A dev server on plain HTTP under a real hostname: OAuth for MCP needs HTTPS.
+    handler = async () =>
+      Response.json(
+        { error: "MCP needs this server to run on HTTPS (or localhost); BASE_URL is plain HTTP." },
+        { status: 503 },
+      );
+    return handler;
+  }
   const resource = mcpResource();
   const mcp = createMcpHandler(
     ({ authInfo }) => buildMcpServer(authInfo?.scopes ?? []),

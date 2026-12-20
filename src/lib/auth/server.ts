@@ -25,6 +25,21 @@ const DAY_SEC = 60 * 60 * 24;
 export const MCP_SCOPES = ["nomly:read", "nomly:write", "nomly:admin"] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 
+/**
+ * Whether this server can offer MCP at all: OAuth for MCP requires an HTTPS
+ * resource URL (plain HTTP only on localhost/loopback). A dev server reached
+ * over plain HTTP under a real hostname (a directly exposed dev port) runs
+ * without it — login and the app work, /api/mcp answers 503.
+ */
+export function mcpAvailable(): boolean {
+  const url = new URL(env.BASE_URL);
+  return (
+    url.protocol === "https:" ||
+    ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname) ||
+    url.hostname.endsWith(".localhost")
+  );
+}
+
 /** The MCP endpoint — also the OAuth resource (token audience) it accepts. */
 export function mcpResource(): string {
   return new URL("/api/mcp", env.BASE_URL).toString();
@@ -46,8 +61,8 @@ export function mcpResource(): string {
  * Built on first use, not at import: the config reads the environment, and
  * `next build` (and every test that merely imports a route) has none.
  */
-function createAuth() {
-  return betterAuth({
+function baseOptions() {
+  return {
     baseURL: env.BASE_URL,
     secret: env.SESSION_SECRET,
     database: drizzleAdapter(db, { provider: "sqlite", schema }),
@@ -60,25 +75,35 @@ function createAuth() {
       expiresIn: 30 * DAY_SEC,
       updateAge: DAY_SEC,
     },
+  };
+}
+
+function authentik() {
+  return genericOAuth({
+    config: [
+      {
+        providerId: AUTHENTIK_PROVIDER_ID,
+        discoveryUrl: new URL(
+          ".well-known/openid-configuration",
+          env.OIDC_ISSUER.endsWith("/") ? env.OIDC_ISSUER : `${env.OIDC_ISSUER}/`,
+        ).toString(),
+        clientId: env.OIDC_CLIENT_ID,
+        clientSecret: env.OIDC_CLIENT_SECRET,
+        scopes: ["openid", "profile", "email", "offline_access"],
+        pkce: true,
+        // Authentik is the source of truth for name and email: refresh them
+        // from the claims on every login.
+        overrideUserInfo: true,
+      },
+    ],
+  });
+}
+
+function createAuth() {
+  return betterAuth({
+    ...baseOptions(),
     plugins: [
-      genericOAuth({
-        config: [
-          {
-            providerId: AUTHENTIK_PROVIDER_ID,
-            discoveryUrl: new URL(
-              ".well-known/openid-configuration",
-              env.OIDC_ISSUER.endsWith("/") ? env.OIDC_ISSUER : `${env.OIDC_ISSUER}/`,
-            ).toString(),
-            clientId: env.OIDC_CLIENT_ID,
-            clientSecret: env.OIDC_CLIENT_SECRET,
-            scopes: ["openid", "profile", "email", "offline_access"],
-            pkce: true,
-            // Authentik is the source of truth for name and email: refresh them
-            // from the claims on every login.
-            overrideUserInfo: true,
-          },
-        ],
-      }),
+      authentik(),
       jwt({ disableSettingJwtHeader: true }),
       mcp({
         loginPage: "/login",
@@ -96,12 +121,19 @@ function createAuth() {
   });
 }
 
+/** better-auth without the MCP authorization server (see {@link mcpAvailable}). */
+function createAuthWithoutMcp() {
+  return betterAuth({ ...baseOptions(), plugins: [authentik()] });
+}
+
 export type Auth = ReturnType<typeof createAuth>;
 export type AuthSession = Auth["$Infer"]["Session"];
 
 let instance: Auth | undefined;
 
 export function getAuth(): Auth {
-  instance ??= createAuth();
+  // Without MCP the instance lacks the OAuth endpoints; nothing reaches them
+  // then (/api/mcp checks mcpAvailable() first), so it is typed as the full one.
+  instance ??= mcpAvailable() ? createAuth() : (createAuthWithoutMcp() as unknown as Auth);
   return instance;
 }

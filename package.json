@@ -7,6 +7,7 @@
     "node": ">=26.13.0"
   },
   "scripts": {
+    "predev": "node scripts/dev-db-setup.mts",
     "dev": "node server.mts",
     "build": "next build && node scripts/generate-precache.mts",
     "start": "NODE_ENV=production node server.mts",
@@ -24,7 +25,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "db:prodtest": "node scripts/prodtest-db.mts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.31",

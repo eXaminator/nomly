@@ -8,11 +8,11 @@
   "scripts": {
     "dev": {
       "type": "service",
-      "command": "scripts/paseo-dev.sh local"
+      "command": "npm run dev"
     },
     "dev-prod": {
       "type": "service",
-      "command": "scripts/paseo-dev.sh prod"
+      "command": "npm run db:prodtest && DATABASE_URL=./data/nomly-prodtest.db npm run dev"
     },
     "db-reset": {
       "command": "DATABASE_URL=\"$(sed -n 's/^DATABASE_URL=//p' .env.local 2>/dev/null | tail -n1)\"; export DATABASE_URL=\"${DATABASE_URL:-./data/nomly.db}\"; npm run seed:dev:load -- --force && echo 'Restart the dev service to pick up the new database.'"

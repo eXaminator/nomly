@@ -6,7 +6,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Local dev server & databases
 
-The dev server reads `DATABASE_URL` from `.env.local` (defaults to `./data/nomly.db`). It does **not** auto-run migrations — only the Docker entrypoint does. So always migrate a fresh DB before serving it.
+The dev server reads `DATABASE_URL` from `.env.local` (defaults to `./data/nomly.db`). `npm run dev` prepares that database first (`predev` → `scripts/dev-db-setup.mts`): an empty one gets the dev seed (else the base data), one from before better-auth gets placeholder emails, then it migrates to head. The server itself never migrates; in Docker the entrypoint does.
 
 **Databases under `data/`:**
 - `data/nomly.db` — the normal local dev DB (`.env.local` default).
@@ -14,7 +14,7 @@ The dev server reads `DATABASE_URL` from `.env.local` (defaults to `./data/nomly
 - `data/dev-seed/nomly-dev.{db,json}` — **dev seed:** a sanitized prod snapshot (no API tokens, sessions, login or OAuth tokens, MCP signing keys or app grants, no iCal feeds, no photo paths) built by `npm run seed:dev:create` from `data/prod/`. It is prod data, so it stays in the gitignored `data/` of the main checkout; worktrees find it there (a `data/dev-seed` inside a worktree would win — `--out <dir>` writes one elsewhere to try the pipeline).
 - `data/nomly-prodtest.db` — disposable working copy of prod used to run dev against real data.
 
-**Kill the dev server (port 3000):**
+**Kill a dev server started by hand** (port from its `> nomly listening on` line; Paseo services are stopped in Paseo):
 ```bash
 lsof -ti tcp:3000 | xargs kill
 ```
@@ -30,22 +30,20 @@ npm run seed:dev:load            # empty DB only
 npm run seed:dev:load -- --force # reset to the seed
 ```
 
-**Start dev against the latest prod data:** refresh the working copy from the prod dump, migrate it to the current head, then serve it:
+**Start dev against the latest prod data:** refresh the working copy from the prod dump (with its `-wal`), then serve it — `predev` migrates it:
 ```bash
-rm -f data/nomly-prodtest.db data/nomly-prodtest.db-shm data/nomly-prodtest.db-wal
-cp data/prod/nomly.db data/nomly-prodtest.db
-[ -f data/prod/nomly.db-wal ] && cp data/prod/nomly.db-wal data/nomly-prodtest.db-wal
-node scripts/dev-db-prepare.mts data/nomly-prodtest.db   # only does something for a dump from before better-auth
-DATABASE_URL=./data/nomly-prodtest.db npm run migrate
+npm run db:prodtest
 DATABASE_URL=./data/nomly-prodtest.db npm run dev
 ```
 Note: only the DB is copied — prod photos and the live OIDC issuer (`.env.local`) are unchanged, so referenced images may be missing and login still hits the real IdP.
 
-**Under Paseo** (`paseo.json`): the `dev` service runs `scripts/paseo-dev.sh local` (migrates; an empty DB gets the dev seed, else the base seed), `dev-prod` does the prod-copy dance above, `db-reset` force-loads the dev seed. The script binds Paseo's port/host and sets `BASE_URL` to the service's proxy URL. Worktrees link `.env.local` to the main checkout's.
+**Under Paseo** (`paseo.json`): the `dev` service is just `npm run dev`, `dev-prod` is `npm run db:prodtest` plus `npm run dev` on the working copy, `db-reset` force-loads the dev seed. Paseo picks the port (`PASEO_PORT`, from its `servicePorts` range) and the server (`server.mts` → `src/lib/dev-listen.ts`) takes it from there: with `DEV_PORT_RANGE` set (the host exposes that range to the browser directly) it binds `0.0.0.0` and uses `http://$DEV_PUBLIC_HOST:<port>` as `BASE_URL`, printed as `> open …` on start; without it, Paseo's bind address and `PASEO_URL`. Started by hand on such a host without a port, it takes a random free port from the range. Worktrees link `.env.local` to the main checkout's.
 
-**Databases from before better-auth** (a worktree's old dev DB, an old seed or prod dump): migration 0058 needs an email per user. `scripts/dev-db-prepare.mts` — run by `paseo-dev.sh` and `seed:dev:load` before migrating, never in Docker — migrates such a DB to 0057 and gives users without an email `dev-user-<id>@nomly.invalid`. The next Authentik login finds the user by its Authentik account and replaces the placeholder with the real address.
+MCP needs HTTPS (or localhost): on a plain-HTTP public dev URL the server runs without the MCP authorization server and `/api/mcp` answers 503 — the app and login work normally.
 
-**Dev login:** the Authentik redirect URI is `<BASE_URL>/api/auth/callback/authentik` (better-auth). Every dev URL you log in through — `http://localhost:3000`, the Paseo proxy URLs — needs that path registered in the Authentik provider; the old `/api/auth/callback` entries no longer apply.
+**Databases from before better-auth** (a worktree's old dev DB, an old seed or prod dump): migration 0058 needs an email per user. `scripts/dev-db-prepare.mts` — run by `npm run dev` (predev) and `seed:dev:load` before migrating, never in Docker — migrates such a DB to 0057 and gives users without an email `dev-user-<id>@nomly.invalid`. The next Authentik login finds the user by its Authentik account and replaces the placeholder with the real address.
+
+**Dev login:** the Authentik redirect URI is `<BASE_URL>/api/auth/callback/authentik` (better-auth). Every dev URL you log in through — `http://localhost:3000`, `http://$DEV_PUBLIC_HOST:<port>` — needs that path registered in the Authentik provider (a regex redirect URI covers all ports); the old `/api/auth/callback` entries no longer apply.
 
 # Tests
 
