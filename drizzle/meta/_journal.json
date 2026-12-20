@@ -414,6 +414,13 @@
       "when": 1797781781847,
       "tag": "0058_better_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1797784288735,
+      "tag": "0059_supermarket_walk_correction",
+      "breakpoints": true
     }
   ]
 }
