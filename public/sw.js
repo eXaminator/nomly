@@ -139,6 +139,19 @@ function isSessionGone(res) {
     || res.redirected
     || (res.status === 401 && res.headers.get("x-nomly-reauth") !== null);
 }
+// The proxy only redirects a request to login when it sees
+// `Sec-Fetch-Mode: navigate`. Re-issuing a navigation with `fetch(req)` turns
+// its mode into `same-origin` (Fetch spec); Chrome still reports `navigate`,
+// but Firefox and Safari send `same-origin`, so the proxy answers the page load
+// with its JSON 401 and the user sees `{"error":"unauthorized"}`. A navigation
+// can always follow a redirect, so turn that 401 into the login redirect here.
+function toLoginRedirect(req, res) {
+  if (res.status !== 401 || res.headers.get("x-nomly-reauth") === null) return res;
+  const url = new URL(req.url);
+  const login = new URL("/login", url.origin);
+  login.searchParams.set("next", url.pathname + url.search);
+  return Response.redirect(login.href, 302);
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
@@ -181,7 +194,7 @@ async function shellNavigationStrategy(req) {
   let failure = null;
   try {
     const res = await fetch(req);
-    if (!isServerFailure(res)) return res;
+    if (!isServerFailure(res)) return toLoginRedirect(req, res);
     failure = res;
   } catch {
     // unreachable — fall through to the cache
@@ -243,7 +256,7 @@ async function dashboardNavigationStrategy(event) {
       return cached;
     }
     const res = await revalidate;
-    if (res && !isServerFailure(res)) return res;
+    if (res && !isServerFailure(res)) return toLoginRedirect(req, res);
     const offline = await cache.match("/offline");
     if (offline) return offline;
     if (res) return res;
@@ -263,7 +276,7 @@ async function navigationFallbackStrategy(req) {
   let failure = null;
   try {
     const res = await fetch(req);
-    if (!isServerFailure(res)) return res;
+    if (!isServerFailure(res)) return toLoginRedirect(req, res);
     failure = res;
   } catch {
     // unreachable — fall through to the cache
