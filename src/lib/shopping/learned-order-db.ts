@@ -4,6 +4,7 @@ import {
   category,
   ingredient,
   ingredientPurchase,
+  supermarketCategory,
   supermarketWalkCorrection,
   supermarketWalkCorrectionItem,
 } from "../../db/schema.ts";
@@ -16,6 +17,7 @@ import {
   type LearnedOrder,
   type PurchaseRow,
   type WalkCorrection,
+  type WalkOrderDetail,
 } from "./learned-order.ts";
 
 /** Purchase rows within the window, per store (one store when given). */
@@ -109,6 +111,7 @@ export function loadWalkCorrections(
       correctionId: supermarketWalkCorrectionItem.correctionId,
       ingredientId: supermarketWalkCorrectionItem.ingredientId,
       categoryId: ingredient.defaultCategoryId,
+      moved: supermarketWalkCorrectionItem.moved,
     })
     .from(supermarketWalkCorrectionItem)
     .innerJoin(
@@ -129,13 +132,43 @@ export function loadWalkCorrections(
   const itemsOf = new Map<number, WalkCorrection["items"]>();
   for (const i of items) {
     const list = itemsOf.get(i.correctionId) ?? [];
-    list.push({ ingredientId: i.ingredientId, categoryId: i.categoryId });
+    list.push({
+      ingredientId: i.ingredientId,
+      categoryId: i.categoryId,
+      moved: i.moved,
+    });
     itemsOf.set(i.correctionId, list);
   }
   for (const h of kept) {
     const list = out.get(h.supermarketId) ?? [];
     list.push({ createdAt: h.createdAt, items: itemsOf.get(h.id) ?? [] });
     out.set(h.supermarketId, list);
+  }
+  return out;
+}
+
+/** Each store's configured category order (category ids, first → last). */
+function loadConfiguredCategoryOrders(
+  supermarketId?: number,
+): Map<number, number[]> {
+  const rows = db
+    .select({
+      supermarketId: supermarketCategory.supermarketId,
+      categoryId: supermarketCategory.categoryId,
+    })
+    .from(supermarketCategory)
+    .where(
+      supermarketId != null
+        ? eq(supermarketCategory.supermarketId, supermarketId)
+        : undefined,
+    )
+    .orderBy(asc(supermarketCategory.supermarketId), asc(supermarketCategory.sortOrder))
+    .all();
+  const out = new Map<number, number[]>();
+  for (const r of rows) {
+    const list = out.get(r.supermarketId) ?? [];
+    list.push(r.categoryId);
+    out.set(r.supermarketId, list);
   }
   return out;
 }
@@ -150,20 +183,21 @@ export function loadLearnedOrders(
 ): Map<number, LearnedOrder> {
   const rowsByStore = loadPurchaseRows(nowSeconds);
   const correctionsByStore = loadWalkCorrections(nowSeconds);
+  const configured = loadConfiguredCategoryOrders();
   const storeIds = new Set([...rowsByStore.keys(), ...correctionsByStore.keys()]);
   const result = new Map<number, LearnedOrder>();
   for (const storeId of storeIds) {
     const order = computeLearnedOrder(
       rowsByStore.get(storeId) ?? [],
       correctionsByStore.get(storeId) ?? [],
+      { configuredCategoryOrder: configured.get(storeId) },
     );
     if (hasLearnedOrder(order)) result.set(storeId, order);
   }
   return result;
 }
 
-export type WalkOrderEntry = {
-  ingredientId: number;
+export type WalkOrderEntry = WalkOrderDetail & {
   name: string;
   categoryId: number | null;
   categoryName: string | null;
@@ -183,7 +217,12 @@ export function loadWalkOrder(
   const rows = loadPurchaseRows(nowSeconds, supermarketId).get(supermarketId) ?? [];
   const corrections =
     loadWalkCorrections(nowSeconds, supermarketId).get(supermarketId) ?? [];
-  const ids = computeWalkOrder(rows, corrections);
+  const details = computeWalkOrder(rows, corrections, {
+    configuredCategoryOrder: loadConfiguredCategoryOrders(supermarketId).get(
+      supermarketId,
+    ),
+  });
+  const ids = details.map((d) => d.ingredientId);
   if (ids.length === 0) return { items: [], correctedAt: null };
   const info = new Map(
     db
@@ -200,11 +239,11 @@ export function loadWalkOrder(
       .map((r) => [r.id, r]),
   );
   const items: WalkOrderEntry[] = [];
-  for (const id of ids) {
-    const r = info.get(id);
+  for (const detail of details) {
+    const r = info.get(detail.ingredientId);
     if (!r) continue;
     items.push({
-      ingredientId: id,
+      ...detail,
       name: r.name,
       categoryId: r.categoryId,
       categoryName: r.categoryName,
@@ -217,14 +256,16 @@ export function loadWalkOrder(
 }
 
 /**
- * Saves a hand-corrected walking order for one store (articles first →
- * last). From now on the learned order starts from it — see
- * `computeLearnedOrder`. Unknown article ids are dropped, duplicates keep
- * their first position.
+ * Saves a hand correction for one store: the list as the user left it
+ * (articles first → last) and which of them they moved. Only the moved ones
+ * get placed by it — see `computeLearnedOrder`. Unknown article ids are
+ * dropped, duplicates keep their first position; nothing is saved without a
+ * moved article.
  */
 export function saveWalkCorrection(
   supermarketId: number,
   ingredientIds: number[],
+  movedIds: number[],
   userId: string | null,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): void {
@@ -240,7 +281,8 @@ export function saveWalkCorrection(
       : [],
   );
   const ordered = unique.filter((id) => known.has(id));
-  if (ordered.length < 2) return;
+  const moved = new Set(movedIds);
+  if (ordered.length < 2 || !ordered.some((id) => moved.has(id))) return;
   db.transaction((tx) => {
     const { id } = tx
       .insert(supermarketWalkCorrection)
@@ -253,6 +295,7 @@ export function saveWalkCorrection(
           correctionId: id,
           ingredientId,
           position,
+          moved: moved.has(ingredientId),
         })),
       )
       .run();
