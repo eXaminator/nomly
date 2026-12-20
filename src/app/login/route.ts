@@ -6,13 +6,24 @@ import { safeNextPath } from "@/lib/auth/next-path";
  * Start the Authentik login: `/login?next=/plan` → Authentik → back to
  * `/api/auth/callback/authentik` → `next`. A plain GET so the proxy (and the
  * client's re-auth guard) can send a top-level navigation here.
+ *
+ * An MCP client's authorization request lands here too when nobody is signed
+ * in: better-auth sends it with the signed authorization query (`sig=…`).
+ * Passing that on as `oauth_query` makes better-auth resume the authorization
+ * (consent, then back to the client) once Authentik has signed the user in.
  */
 export async function GET(request: Request) {
-  const next = safeNextPath(new URL(request.url).searchParams.get("next"));
+  const url = new URL(request.url);
+  const next = safeNextPath(url.searchParams.get("next"));
+  const oauthQuery = url.searchParams.has("sig") ? url.search.slice(1) : undefined;
   let started;
   try {
     started = await getAuth().api.signInSocial({
-      body: { provider: AUTHENTIK_PROVIDER_ID, callbackURL: next },
+      body: {
+        provider: AUTHENTIK_PROVIDER_ID,
+        callbackURL: next,
+        ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+      },
       headers: request.headers,
       returnHeaders: true,
     });

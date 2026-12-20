@@ -92,17 +92,31 @@ if (shiftDays > 0) {
   console.log(`→ moving dates forward ${shiftDays} days (snapshot ${snapshotDate})`);
   const db = new Database(target);
   const seconds = shiftDays * DAY;
+  const hasTable = (name: string) =>
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) != null;
+  const days = `+${shiftDays} days`;
   db.transaction(() => {
-    db.prepare("UPDATE meal_plan SET date = date(date, ?)").run(`+${shiftDays} days`);
+    db.prepare("UPDATE meal_plan SET date = date(date, ?)").run(days);
+    // The shopping list remembers the date of the meal each amount came from
+    // (shown on the list, used for the "already on the list" check) — it has
+    // to move with the meal plan.
+    db.prepare(
+      "UPDATE shopping_item_source SET meal_date = date(meal_date, ?), added_at = added_at + ? WHERE meal_date IS NOT NULL",
+    ).run(days, seconds);
+    db.prepare(
+      "UPDATE shopping_item_source SET added_at = added_at + ? WHERE meal_date IS NULL",
+    ).run(seconds);
+    if (hasTable("shopping_item_staple_source")) {
+      db.prepare("UPDATE shopping_item_staple_source SET added_at = added_at + ?").run(seconds);
+    }
+    // "Gab es hier heute nicht" is bound to a calendar day.
+    if (hasTable("shopping_item_skip")) {
+      db.prepare("UPDATE shopping_item_skip SET skipped_on = date(skipped_on, ?)").run(days);
+    }
     db.prepare("UPDATE ingredient_purchase SET purchased_at = purchased_at + ?").run(seconds);
     // Walk corrections must keep their place among the purchases they
     // supersede. Guarded: seeds from before the table existed have none.
-    const hasCorrections = db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'supermarket_walk_correction'",
-      )
-      .get();
-    if (hasCorrections) {
+    if (hasTable("supermarket_walk_correction")) {
       db.prepare(
         "UPDATE supermarket_walk_correction SET created_at = created_at + ?",
       ).run(seconds);
@@ -116,6 +130,10 @@ if (shiftDays > 0) {
   })();
   db.close();
 }
+
+// A seed from before user emails (pre-0057) gets placeholders, so the
+// better-auth migration can run; the next login fills in the real address.
+execFileSync(process.execPath, ["scripts/dev-db-prepare.mts", target], { stdio: "inherit" });
 
 console.log("→ migrating to head");
 execFileSync(

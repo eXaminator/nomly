@@ -428,6 +428,13 @@
       "when": 1797789207571,
       "tag": "0060_walk_correction_moved",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1797793247447,
+      "tag": "0061_better_auth_oauth_provider",
+      "breakpoints": true
     }
   ]
 }

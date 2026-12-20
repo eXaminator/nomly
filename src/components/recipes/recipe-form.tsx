@@ -475,7 +475,10 @@ export function RecipeForm({ initial, recipeId, tagSuggestions }: Props) {
     setSaving(true);
     try {
       const res = await fetch(`/api/v1/recipes/${recipeId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(typeof body?.error === "string" ? body.error : `HTTP ${res.status}`);
+      }
       router.push("/rezepte");
       router.refresh();
     } catch (e) {

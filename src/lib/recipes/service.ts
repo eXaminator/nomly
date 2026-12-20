@@ -484,9 +484,20 @@ export function updateRecipe(id: number, input: RecipeInput): void {
   db.transaction((tx) => updateRecipeTx(tx, id, input));
 }
 
-export function deleteRecipe(id: number): boolean {
+/**
+ * Delete a recipe. A recipe still in the meal plan (past or future) is kept —
+ * the plan references it — and reported as `planned` so the caller can say why.
+ */
+export function deleteRecipe(id: number): "deleted" | "not_found" | "planned" {
+  const planned = db
+    .select({ id: mealPlan.id })
+    .from(mealPlan)
+    .where(eq(mealPlan.recipeId, id))
+    .limit(1)
+    .get();
+  if (planned) return "planned";
   const result = db.delete(recipe).where(eq(recipe.id, id)).run();
-  return result.changes > 0;
+  return result.changes > 0 ? "deleted" : "not_found";
 }
 
 export function getRecipe(

@@ -82,7 +82,13 @@ export async function DELETE(
   const { id: rawId } = await ctx.params;
   const id = parseId(rawId);
   if (!id) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const ok = deleteRecipe(id);
-  if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const outcome = deleteRecipe(id);
+  if (outcome === "not_found") return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (outcome === "planned") {
+    return NextResponse.json(
+      { error: "Das Rezept steht im Wochenplan und kann nicht gelöscht werden. Entferne es zuerst aus dem Plan." },
+      { status: 409 },
+    );
+  }
   return NextResponse.json({ ok: true });
 }

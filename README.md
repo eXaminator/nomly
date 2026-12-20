@@ -78,5 +78,6 @@ parser improvement is free.
 Next.js 16 (App Router, Turbopack) with a custom server in `server.mts` that
 also hosts a `/ws` WebSocket upgrade gate. TypeScript, Tailwind v4, Radix UI +
 shadcn-style component layer, `better-sqlite3` + Drizzle ORM, auth via
-`better-auth` with Authentik as the only (OIDC) login provider. See `docs/superpowers/specs/` for the design
+`better-auth` with Authentik as the only (OIDC) login provider. AI assistants such as
+Claude can connect at `/api/mcp` (MCP server, see `docs/mcp.md`). See `docs/superpowers/specs/` for the design
 spec and `THIRD_PARTY_NOTICES.md` for vendored data attribution.

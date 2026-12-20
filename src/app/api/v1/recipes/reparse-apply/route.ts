@@ -13,7 +13,7 @@ import type {
 } from "@/lib/recipes/types";
 import { newIngredientDefaultsSchema } from "@/lib/stammdaten/ingredient/schema";
 
-const rowSchema = z.object({
+export const reparseRowSchema = z.object({
   ingredientName: z.string().min(1),
   ingredientId: z.number().int().nullable().optional(),
   addAsAlias: z.boolean().optional(),
@@ -35,7 +35,8 @@ const rowSchema = z.object({
   isAlternative: z.boolean().optional(),
 });
 
-const schema = z.object({
+/** Request body; also the input of the MCP tool `recipe_reparse` (apply). */
+export const reparseApplySchema = z.object({
   recipes: z
     .array(
       z.object({
@@ -44,7 +45,7 @@ const schema = z.object({
           .array(
             z.object({
               replaceRowIds: z.array(z.number().int()).min(1),
-              rows: z.array(rowSchema),
+              rows: z.array(reparseRowSchema),
             }),
           )
           .min(1),
@@ -75,7 +76,7 @@ const schema = z.object({
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
-  const parsed = schema.safeParse(body);
+  const parsed = reparseApplySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "validation" }, { status: 400 });
   }

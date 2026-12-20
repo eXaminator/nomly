@@ -78,10 +78,16 @@ const STAMMDATEN_LINKS: Array<{
       "Bearer-Tokens für Maschinen-Zugriff auf die API — Home Assistant und andere Integrationen.",
   },
   {
+    href: "/einstellungen/verbundene-apps",
+    title: "Verbundene Apps",
+    description:
+      "Apps wie Claude, denen du Zugriff auf nomly erlaubt hast — ansehen und trennen.",
+  },
+  {
     href: "/einstellungen/benutzer",
     title: "Benutzer",
     description:
-      "Per Login automatisch angelegte Benutzer mit letztem Login. Entfernen löscht ihre Favoriten, bis sie sich erneut anmelden.",
+      "Per Login automatisch angelegte Benutzer. Entfernen löscht ihre Favoriten, bis sie sich erneut anmelden.",
   },
 ];
 

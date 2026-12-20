@@ -1,0 +1,15 @@
+import Database from "better-sqlite3";
+const db = new Database(process.argv[2]);
+const now = Date.now();
+const u = db.prepare("select id from user order by id limit 1").get() as { id: string };
+db.prepare("insert into jwks (id, public_key, private_key, created_at) values ('k1','pub','priv',?)").run(now);
+db.prepare("insert or ignore into oauth_client (id, client_id, name, redirect_uris) values ('fc','https://claude.ai/x','Claude','[]')").run();
+db.prepare("insert into oauth_consent (id, client_id, user_id, scopes, created_at, updated_at) values ('fcons','https://claude.ai/x',?,'[]',?,?)").run(u.id, now, now);
+db.prepare("insert into oauth_refresh_token (id, token, client_id, user_id, expires_at, created_at, scopes) values ('frt','secret-rt','https://claude.ai/x',?,?,?,'[]')").run(u.id, now + 1e9, now);
+db.prepare("insert into oauth_access_token (id, token, client_id, user_id, expires_at, created_at, scopes) values ('fat','secret-at','https://claude.ai/x',?,?,?,'[]')").run(u.id, now + 1e6, now);
+db.prepare("update account set access_token='secret', refresh_token='secret', id_token='secret'").run();
+db.prepare("insert into api_token (name, token_hash, scope) values ('ha','hash','full')").run();
+const item = db.prepare("select id from shopping_item limit 1").get() as { id: number } | undefined;
+const store = db.prepare("select id from supermarket limit 1").get() as { id: number };
+if (item) db.prepare("insert into shopping_item_skip (shopping_item_id, supermarket_id, skipped_on) values (?,?,'2026-10-22')").run(item.id, store.id);
+console.log("user", u.id, "item", item?.id);

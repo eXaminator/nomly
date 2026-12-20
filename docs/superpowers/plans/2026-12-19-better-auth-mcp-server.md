@@ -145,31 +145,98 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 
 **Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI `<BASE_URL>/api/auth/callback/authentik` eintragen (erledigt).
 
-### Phase 2 — Principal-Kontext und Lücken schließen
-1. `src/lib/auth/principal.ts` (ALS), `getCurrentUser()` liest den Principal.
-2. Lückenanalyse: alle `page.tsx`/RSC-Imports aus `src/lib` gegen die API abgleichen. Bekannte Lücke: iCal-Termine. Gefundene Lücken bekommen einen API-Endpunkt (z. B. `GET /api/v1/calendar-events?from&to`), damit API und MCP gleich mächtig sind.
-3. Inline-zod-Schemas aus den Routen exportieren (`…/schema.ts` neben `route.ts`).
+### Phase 2 — Principal-Kontext und Lücken schließen — umgesetzt 2026-12-20
+1. `src/lib/auth/principal.ts`: `runAsPrincipal({ userId, scopes, clientId }, fn)` auf Basis von `AsyncLocalStorage`. `getCurrentUser()` liest zuerst den Principal und erst danach die Session. Getestet wird auch, dass ein Route-Handler (Favorit) im Principal-Kontext für den richtigen Nutzer schreibt.
+2. Lückenanalyse: Alle `page.tsx` unter `(app)` und `embed` wurden gegen die API abgeglichen. Einzige echte Lücke waren die iCal-Termine im Planer. Neu ist `GET /api/v1/calendar-events?from&to`: Termine aller aktiven Feeds nach Datum, wie im Planer, und es stößt wie die Seite das Aktualisieren veralteter Feeds im Hintergrund an. Alles andere, was Seiten direkt aus `src/lib` lesen, gibt es auch über die API. `getMealDateForRecipe` (Rezeptseite mit `?meal=`) ergibt sich aus `GET /meal-plans`.
+3. Das Exportieren der Inline-zod-Schemas aus den Routen geschieht in Phase 4 pro Tool, dort, wo das Schema gebraucht wird.
 
-### Phase 3 — MCP-Grundgerüst
-1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (Client-Plugin für die Consent-Seite), `@modelcontextprotocol/server`.
-2. Plugins wie in A5. Migration für `jwks` und die OAuth-Tabellen.
-3. `/login`, `/consent` und die Well-known-Routen. Bypass-Liste im Proxy und Service Worker anpassen.
-4. `src/lib/mcp/`: `server.ts` (Registry), `call-route.ts`, `result.ts` (Response → Tool-Ergebnis, Fehler-Mapping), `scopes.ts`.
-5. Erste Tools zum Durchstich: `recipes_search`, `shopping_list_get`, `shopping_item_add`, `shopping_item_update`.
-6. Manuell Ende-zu-Ende testen: MCP Inspector, `claude mcp add --transport http nomly https://…/api/mcp`, Claude.ai Connector.
+### Phase 3 — MCP-Grundgerüst — umgesetzt 2026-12-20
+1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (1.7.31) und `@modelcontextprotocol/server` (2.6.0), exakt gepinnt.
+2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0061` (umnummeriert, weil main zwischenzeitlich `0059_supermarket_walk_correction` und `0060_walk_correction_moved` bekam) legt nur neue Tabellen an (`jwks`, `oauth_*`).
+3. Seiten und Routen:
+   - `/login` reicht die signierte Autorisierungsanfrage (`sig=…`) als `oauth_query` an den Authentik-Login weiter. Nach dem Callback setzt better-auth die Autorisierung fort.
+   - `/consent` zeigt Client, Nutzer und Berechtigungen (deutsche Texte in `scope-labels.ts`) und sendet „Erlauben“ bzw. „Ablehnen“ an `/api/auth/oauth2/consent`.
+   - `/.well-known/[...path]` reicht an `auth.handler` weiter.
+   - Der Proxy lässt `/.well-known/` und `/api/mcp` ohne Session durch.
+4. `src/lib/mcp/`:
+   - `handler.ts`: `requireMcpAuth` → `runAsPrincipal` → `createMcpHandler({ legacy: "reject" })`
+   - `server.ts`: Tool-Registry und Filter nach Scopes. Ein Token ohne `nomly:write` sieht die Schreib-Tools gar nicht.
+   - `call-route.ts`, `result.ts`, `tool.ts` (`defineTool` mit `covers`)
+   - `route-inventory.ts`
+5. Erste Tools: `recipes_search`, `recipe_get`, `shopping_list_get`, `shopping_item_add`, `shopping_item_update`, `shopping_item_delete`.
+6. Paritätstest `tests/mcp-coverage.test.ts`: Die API hat **148** Endpunkte (nicht ~185 wie geschätzt), 6 sind abgedeckt. `PENDING` listet die übrigen 142 und muss in Phase 4 leer werden.
+7. Lokal Ende-zu-Ende geprüft:
+   - Discovery-Dokumente
+   - Autorisierung ohne Session → `/login` mit signierter Anfrage → Authentik mit gesetztem State
+   - Autorisierung mit Session → `/consent` → Code → Token mit Refresh-Token
+   - `tools/list` je nach Scopes
+   - alle sechs Tools, einschließlich Validierungsfehler und 404 als Tool-Fehler
+   - ungültiges Token → 401 mit `resource_metadata`
+   - Nicht lokal testbar: CIMD (der Client-Metadaten-Fetch braucht HTTPS) und der echte Authentik-Rückweg. Beides wird mit Claude gegen Prod getestet.
 
-### Phase 4 — Vollständiger Tool-Katalog
-- Alle Bereiche aus A8 umsetzen, ein Modul pro Bereich (`src/lib/mcp/tools/{recipes,plan,shopping,staples,masterdata,ingredients,ical,admin}.ts`).
-- Paritätstest (A9) aktivieren.
-- Unit-Tests pro Bereich: Tool im Prozess über den SDK-Client gegen eine Test-DB aufrufen, mit gesetztem Principal. Auch Scope-Verweigerung testen.
-- Tool-Beschreibungen gegenlesen. Ein kurzer „Leitfaden“-Prompt (MCP Prompt) erklärt die Nomly-Domäne (Woche, Standards, Lager, Supermarkt-Filter).
+### Phase 4 — Vollständiger Tool-Katalog — umgesetzt 2026-12-20
+1. **69 Tools für alle 149 Endpunkte.** Durch den Laufweg aus main kam ein Endpunkt hinzu. Jeder Endpunkt gehört zu genau einem Tool, es gibt keine Ausnahmen. Ein Modul pro Bereich in `src/lib/mcp/tools/`:
 
-### Phase 5 — Härtung und Betrieb
-- Token-Lebensdauern: Access-Token 1 h, Refresh-Token 30 Tage (Default).
-- Verbundene Clients in den Einstellungen unter „Verbundene Apps“ anzeigen und widerrufbar machen (Consent bzw. Refresh-Token löschen).
-- Logging der MCP-Aufrufe (Tool, User, Dauer, Fehler), ohne Payload.
-- `docs/mcp.md`: Client einrichten, Scopes, Authentik-Konfiguration. `AGENTS.md` ergänzen.
-- Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, die Migration läuft im Entrypoint.
+   | Modul | Tools |
+   |---|---|
+   | `recipes` | 11 |
+   | `photos` | 2 |
+   | `plan` | 10 |
+   | `ical` | 2 |
+   | `shopping` | 18 |
+   | `staples` | 3 |
+   | `masterdata` | 9, jeweils mit `kind` |
+   | `ingredients` | 10 |
+   | `admin` | 4 |
+
+   Gleichartige Operationen laufen über `action`/`kind`/`source`. Wo es pro Aktion Pflichtfelder gibt, prüft das Tool sie und antwortet mit 400.
+2. **Scopes:**
+   - Lesen und reine Vorschauen bekommen `nomly:read`. Das gilt auch für POSTs, die nichts schreiben, zum Beispiel parse, match, check und die Vorschauen.
+   - Ändern bekommt `nomly:write`.
+   - Benutzer und API-Tokens bekommen `nomly:admin`.
+   - Lese- und Schreibzugriff liegen immer in getrennten Tools.
+3. **Infrastruktur:**
+   - `callRoute` kann Binärdaten senden (`rawBody`) und Bilder zurückgeben. `photo_get` liefert sie als MCP-Image-Content.
+   - Der MCP-Prompt `nomly_guide` ist der Leitfaden mit Domäne und typischen Abläufen.
+   - Die `INSTRUCTIONS` sind überarbeitet.
+4. **Tests:**
+   - `tests/_helpers/mcp.ts` stellt eine migrierte Temp-DB bereit und `callTool`. `callTool` prüft den Scope, validiert gegen das Schema und führt das Tool als Nutzer aus.
+   - Jeder Bereich hat eine eigene Testdatei `tests/mcp-tools-*.test.ts`.
+   - `tests/mcp-sdk.test.ts` geht durch das echte SDK: tools/list je nach Scope, tools/call und den Prompt.
+   - `tests/mcp-coverage.test.ts` prüft:
+     - jeder Endpunkt gehört zu genau einem Tool
+     - es gibt keine erfundenen Endpunkte
+     - Querverweise auf Tools in Beschreibungen, `INSTRUCTIONS` und `GUIDE` existieren
+5. **Gefundene und behobene Fehler:**
+   - Ein Rezept, das noch im Plan steht, zu löschen endete in einem 500 (FK `restrict`). Jetzt antwortet die Route mit 409 und einer deutschen Meldung, die UI zeigt sie an.
+   - Eine Standards-Gruppe zu löschen entfernt ihre Beiträge von der Einkaufsliste, hat das aber nicht live gemeldet. Jetzt ruft die Route `publishShoppingChanged()` auf.
+6. **Bewusst so gelassen:**
+   - `recipe_update` und `masterdata_update` ersetzen den ganzen Datensatz, weil die Routen Upserts sind. Bei `recipe_update` erzwingt das Schema alle Felder. Bei `masterdata_update` (generisches `data`) sagt die Beschreibung, dass erst `masterdata_get` gelesen und dann alles zurückgeschickt werden soll. Echte Teil-Updates bräuchten Änderungen an den Routen.
+   - Zwei Endpunkte löschen dieselbe manuelle Menge: `DELETE /shopping/items/[id]/amount?amountId=` und `/manual/[amountId]`. Sie sind als zwei Aktionen abgebildet.
+   - Die Routen für Einträge in Standards-Gruppen ignorieren die Gruppen-ID im Pfad.
+   - Die PATCH-Route für Zutaten kennt `isEquipment` nicht, nur die Anlage.
+
+### Phase 5 — Härtung und Betrieb — umgesetzt 2026-12-20 (Deploy offen)
+1. **Token-Lebensdauern** stehen ausdrücklich in `mcp()`: Access-Token 1 h, Refresh-Token 30 Tage. Das sind die Defaults von better-auth.
+2. **Verbundene Apps** unter `/einstellungen/verbundene-apps`:
+   - Die Seite listet die Grants (`oauth_consent` + `oauth_client`) des angemeldeten Nutzers.
+   - „Trennen“ löscht Consent, Refresh-Tokens und gespeicherte Access-Tokens der App für diesen Nutzer. Das eingebaute `/oauth2/delete-consent` von better-auth hätte die Refresh-Tokens stehen lassen.
+   - Service: `src/lib/auth/connected-apps.ts`. Routen: `GET /api/v1/connected-apps` und `DELETE /api/v1/connected-apps/[id]`.
+   - Die Routen stehen bewusst in `NOT_OVER_MCP`: Eine App soll Grants nicht verwalten.
+3. **Sofortiger Widerruf:** `/api/mcp` prüft nach der Token-Prüfung bei jedem Request, ob der Grant `(sub, azp)` noch besteht (`serveVerified` in `handler.ts`). Fehlt er, weil die App getrennt oder der Nutzer gelöscht wurde, kommt ein 401 mit `invalid_token` und `resource_metadata`. Das gilt auch für ein JWT, das noch nicht abgelaufen ist.
+4. **Logging:** pro Tool-Aufruf eine JSON-Zeile `{"mcp":"tool",tool,userId,clientId,ms,outcome,status}`, abgewiesene Requests als `{"mcp":"rejected",…}`. Argumente und Ergebnisse werden nie geloggt (`src/lib/mcp/log.ts`).
+5. **Doku:**
+   - `docs/mcp.md`: Clients verbinden, Scopes, Tokens und Widerruf, Tools, Logs, Authentik, Discovery.
+   - Hinweise in `AGENTS.md` (Paritätstest bei neuen Routen) und im README.
+   - Auf der Einstellungsseite steht nicht mehr „mit letztem Login“; das Feld gibt es seit Phase 1 nicht mehr.
+6. **Tests:** `tests/mcp-connected-apps.test.ts` deckt ab:
+   - Auflisten und Trennen samt Tokens; fremde Grants bleiben unberührt.
+   - Die Routen für den angemeldeten Nutzer.
+   - Einen Widerruf trotz gültigem Token, auch nach Löschen des Nutzers.
+
+   Der Logging-Test in `tests/mcp-sdk.test.ts` prüft, dass keine Argumente in der Logzeile landen.
+7. **Offen:** Deploy über die bestehende Pipeline (Push auf main → Image → Arcane). Vorher die Prod-DB sichern, denn die Migrationen `0059` bis `0061` laufen im Entrypoint. Danach Claude.ai und Claude Code gegen Prod verbinden (CIMD und echter Authentik-Rückweg).
+
 
 ## Verworfene Alternativen zur Nutzerübernahme
 - **Nutzer beim ersten Aufruf über das alte iron-session-Cookie korrigieren:** Das Cookie enthält `sub` und `email`, die Zuordnung wäre also möglich. Dafür müsste `email` aber nach der Migration eine Zeit lang leer sein dürfen, entgegen dem Standard-Schema. iron-session bliebe als Übergangscode im Proxy, die Session müsste über better-auth-Interna erzeugt werden, und Geräte ohne gültiges Cookie bräuchten trotzdem einen zweiten Weg.
