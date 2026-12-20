@@ -13,7 +13,8 @@ cp .env.example .env
 # Edit .env: set BASE_URL, SESSION_SECRET (>= 32 chars), and your OIDC
 # issuer/client credentials. For Authentik, point OIDC_ISSUER at
 # https://auth.your-domain.tld/application/o/nomly/ and copy the client
-# id/secret from Authentik's "OAuth2/OpenID Provider" settings.
+# id/secret from Authentik's "OAuth2/OpenID Provider" settings. Its redirect
+# URI is <BASE_URL>/api/auth/callback/authentik.
 docker compose up -d
 ```
 
@@ -76,6 +77,6 @@ parser improvement is free.
 
 Next.js 16 (App Router, Turbopack) with a custom server in `server.mts` that
 also hosts a `/ws` WebSocket upgrade gate. TypeScript, Tailwind v4, Radix UI +
-shadcn-style component layer, `better-sqlite3` + Drizzle ORM, OIDC via
-`openid-client` + `iron-session`. See `docs/superpowers/specs/` for the design
+shadcn-style component layer, `better-sqlite3` + Drizzle ORM, auth via
+`better-auth` with Authentik as the only (OIDC) login provider. See `docs/superpowers/specs/` for the design
 spec and `THIRD_PARTY_NOTICES.md` for vendored data attribution.

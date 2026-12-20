@@ -22,10 +22,9 @@ export function parseDiet(
   return undefined;
 }
 
-function parseUserId(raw: string | null | undefined): number | undefined {
-  if (!raw) return undefined;
-  const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : undefined;
+function parseUserId(raw: string | null | undefined): string | undefined {
+  const id = raw?.trim();
+  return id ? id : undefined;
 }
 
 export function toListOptions(
@@ -41,7 +40,7 @@ export function toListOptions(
     sort?: string | null;
   },
   /** The viewer's user id — populates each item's `isFavorite`. */
-  currentUserId?: number,
+  currentUserId?: string,
 ): ListRecipesOptions {
   return {
     query: params.q ?? undefined,

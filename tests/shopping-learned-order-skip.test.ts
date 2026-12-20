@@ -88,7 +88,7 @@ describe("check-off records the active store", () => {
     const { patchItem } = await import("@/lib/shopping/items");
     const [u] = db
       .insert(s.user)
-      .values({ sub: `sub-${Date.now()}`, name: "Janine" })
+      .values({ id: `user-${Date.now()}`, name: "Janine", email: `janine-${Date.now()}@nomly.test` })
       .returning({ id: s.user.id })
       .all();
     patchItem(ctx.itemIds[0], { checked: true }, { supermarketId: ctx.storeId, userId: u.id });

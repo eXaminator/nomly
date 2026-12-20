@@ -9,7 +9,7 @@ import { recipeFavorite } from "@/db/schema";
  * The caller supplies `now` so the logic stays deterministic for tests.
  */
 export function toggleFavorite(
-  userId: number,
+  userId: string,
   recipeId: number,
   favorite: boolean,
   now: number,
@@ -33,7 +33,7 @@ export function toggleFavorite(
 
 /** The set of recipe ids a user has favorited — used to mark list/detail
  *  read models and to apply the favorites-by-user list filter. */
-export function favoriteRecipeIdsForUser(userId: number): Set<number> {
+export function favoriteRecipeIdsForUser(userId: string): Set<number> {
   return new Set(
     db
       .select({ recipeId: recipeFavorite.recipeId })

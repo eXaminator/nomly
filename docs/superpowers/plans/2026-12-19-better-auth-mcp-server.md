@@ -48,9 +48,9 @@ Ziel ist das Standard-Schema von better-auth, ohne Sonderfelder, Platzhalter ode
 - Logout: better-auth `signOut`, danach wie bisher zu `OIDC_END_SESSION_URL`.
 
 ### A3 — Session-Lebensdauer wie bisher
-- `session.expiresIn = 30 Tage`, `updateAge = 1 Tag`. Das ergibt ein gleitendes 30-Tage-Fenster, also dieselbe Inaktivitäts-Semantik wie heute. `cookieCache` (5 Minuten) entlastet den Proxy.
+- `session.expiresIn = 30 Tage`, `updateAge = 1 Tag`. Das ergibt ein gleitendes 30-Tage-Fenster, also dieselbe Inaktivitäts-Semantik wie heute. Kein `cookieCache`: Die Session-Abfrage ist ein Index-Lookup in der lokalen SQLite, und ohne Cache wirkt ein Widerruf (Logout, Nutzer löschen) sofort.
 - `session-renewal.ts` mit In-Flight-Map und Retry-Sperre entfällt.
-- **Offen (siehe Fragen):** Heute prüft jede Erneuerung bei Authentik, ob der Nutzer noch gültig ist. Ein dort deaktivierter Account verliert so den Zugang. better-auth macht das nicht von selbst. Option: Bei jeder `updateAge`-Verlängerung wird der Authentik-Refresh-Token einmal eingelöst. Antwortet Authentik mit `invalid_grant`, wird die Session widerrufen.
+- **Offen, in Phase 1 nicht umgesetzt:** Heute prüft jede Erneuerung bei Authentik, ob der Nutzer noch gültig ist. Ein dort deaktivierter Account verliert so den Zugang. better-auth macht das nicht von selbst. Option: Bei jeder `updateAge`-Verlängerung wird der Authentik-Refresh-Token einmal eingelöst. Antwortet Authentik mit `invalid_grant`, wird die Session widerrufen.
 
 ### A4 — Bestehende API-Tokens bleiben
 Die Tabelle `api_token` (Home Assistant, Import-CLI, Embed-Iframe mit `?k=`) bleibt unverändert. Eine Umstellung auf das `apiKey`-Plugin von better-auth wäre ein eigener, späterer Schritt, weil das Embed-Verhalten daran hängt. Der Proxy prüft künftig in dieser Reihenfolge:
@@ -127,19 +127,23 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 - Spalte `user.email` anlegen (Migration `0057_user_email`). Der Login-Callback schreibt `email` aus den Authentik-Claims. `ensureUserFromSession`, das bei jedem Seitenaufruf über die `AppShell` läuft, ergänzt eine fehlende oder veraltete Adresse aus dem Session-Cookie. Das Cookie enthält die E-Mail seit dem Login (Scope `email`), es ist also kein Neu-Login nötig.
 - Nach dem Deploy reicht es, wenn jeder Nutzer die App einmal benutzt. Danach mit einer Abfrage auf der Prod-DB prüfen, dass alle Nutzer eine E-Mail haben. Nutzer ohne E-Mail, also längst inaktive, vor Phase 1 bewusst löschen.
 
-### Phase 1 — Auth auf better-auth umstellen (ohne MCP)
-1. Abhängigkeiten: `better-auth`, `@better-auth/drizzle-adapter`. `iron-session` bleibt vorerst für den Embed-Cookie und den OIDC-State, später ggf. Umstieg auf better-auth-Signing.
-2. `src/lib/auth/server.ts` (`betterAuth({...})`), `src/lib/auth/client.ts` (`createAuthClient`).
-3. Drizzle-Schema und Migration (A1): `user` auf das Standard-Schema von better-auth umbauen (Text-ID, `emailVerified`, `image`, Zeitstempel; `sub`, `lastLoginAt` und `favoritesSeededAt` entfernen), `recipe_favorite` und `ingredient_purchase` auf Text-FKs umstellen, `session`/`account`/`verification` anlegen und für jeden bestehenden Nutzer eine `account`-Zeile aus `sub` erzeugen. Fehlt einem Nutzer die E-Mail, bricht die Migration ab. `favorite-seed.ts` und die Anzeige „Zuletzt angemeldet“ entfernen. Die Migration wird auf einer Kopie der Prod-DB getestet: gleiche Anzahl Favoriten und Käufe pro Nutzer vorher und nachher, kein neuer User nach dem ersten Login.
-4. `app/api/auth/[...all]/route.ts` (`toNextJsHandler`). Die alten Routen `login`/`callback`/`logout` entfallen. `/api/auth/login?next=` (verwendet von `request-guard.tsx` und `proxy.ts`) wird auf `/login?next=` umgestellt.
-5. `proxy.ts`: Pfad 1 auf `auth.api.getSession` umstellen und `renewSessionIfStale` entfernen.
-6. `server.mts`: Beim WebSocket-Upgrade `auth.api.getSession({ headers: req.headers })` statt iron-session.
-7. `getCurrentUser()` / `app-shell.tsx` / `user-menu.tsx` / Benutzerverwaltung auf den better-auth-User umstellen, `users/service.ts` ausdünnen (A1).
-8. Env: `BETTER_AUTH_SECRET` (darf `SESSION_SECRET` wiederverwenden), `BETTER_AUTH_URL = BASE_URL`. `assertEnv` und `.env.example` erweitern.
-9. Tests: Unit-Tests für Proxy-Pfade und Verknüpfungs-Hook. Das E2E-`global-setup` legt eine echte Session in `auth_session` an und signiert das Cookie mit demselben Secret. Es gibt also weiterhin keinen Test-Hook in der App.
-10. Optional (Frage 2): Revalidierung gegen Authentik bei `updateAge`.
+### Phase 1 — Auth auf better-auth umstellen (ohne MCP) — umgesetzt 2026-12-20
+1. Abhängigkeiten: `better-auth` und `@better-auth/drizzle-adapter` 1.7.31, exakt gepinnt. `openid-client` entfällt. `iron-session` bleibt nur für den Embed-Cookie.
+2. `src/lib/auth/server.ts`: `getAuth()` baut die better-auth-Instanz beim ersten Aufruf, nicht beim Import, weil `next build` und Tests keine Env haben. Secret ist `SESSION_SECRET`, Base-URL `BASE_URL`. Es gibt keine neuen Env-Variablen.
+3. Schema und Migration `0058_better_auth` (A1): `user` im Standard-Schema von better-auth, `session`/`account`/`verification`, Unique-Index auf `account(provider_id, account_id)`. Bestehende Nutzer werden mit Text-ID, kleingeschriebener E-Mail und `account`-Zeile aus `sub` übernommen. Fehlt eine E-Mail, bricht die Migration ab und rollt zurück. Abgedeckt durch `tests/better-auth-migration.test.ts`.
+4. Routen:
+   - `app/api/auth/[...all]` ist der better-auth-Handler mit dem Callback `/api/auth/callback/authentik`.
+   - `app/login` (GET, `?next=`) startet `signInSocial` und leitet zu Authentik weiter.
+   - `app/logout` beendet die Session und leitet zu `OIDC_END_SESSION_URL` weiter.
+   - Die alten Routen `api/auth/{login,callback,logout}`, `oidc.ts`, `session.ts`, `server-session.ts` und `session-renewal.ts` entfallen.
+5. `proxy.ts`: Pfad 1 nutzt `getAuth().api.getSession` und reicht ein bei der Verlängerung neu gesetztes Cookie durch. `/login` und `/logout` sind ohne Session erreichbar. Ohne Session leitet er zu `/login?next=…` weiter.
+6. `server.mts`: Beim WebSocket-Upgrade prüft `getAuth().api.getSession({ headers: fromNodeHeaders(req.headers) })`.
+7. `getCurrentUser()` liefert `{ id, name, email }` aus der Session. Die Nutzer-IDs sind überall Text: Favoriten, Rezeptliste mit `?fav=`, Einkaufs-Historie, Benutzerverwaltung. Entfallen sind „Zuletzt angemeldet“ und das Favoriten-Seeding.
+8. E2E: `global-setup` legt einen echten User und eine Session in `data/e2e.db` an und signiert das Cookie mit `makeSignature`.
+9. Dev-Seed: `seed:dev:create` entfernt `session` und `verification` sowie die Authentik-Tokens in `account`. **Der vorhandene Dev-Seed stammt von vor 0057, seine Nutzer haben keine E-Mail.** `seed:dev:load` scheitert deshalb an 0058, bis der Seed aus einem aktuellen Prod-Dump neu erstellt ist.
+10. Nicht umgesetzt: Revalidierung gegen Authentik (A3).
 
-**Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI eintragen.
+**Rollout-Hinweis:** Alle bestehenden Sessions werden ungültig, jeder meldet sich einmal neu an. Vor dem Deploy die Authentik-Redirect-URI `<BASE_URL>/api/auth/callback/authentik` eintragen (erledigt).
 
 ### Phase 2 — Principal-Kontext und Lücken schließen
 1. `src/lib/auth/principal.ts` (ALS), `getCurrentUser()` liest den Principal.

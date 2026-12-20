@@ -17,7 +17,7 @@ process.env.DATABASE_URL = join(tempDir, "test.db");
 
 afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
 
-let userId: number;
+let userId: string;
 let recipeId: number;
 
 beforeEach(async () => {
@@ -26,7 +26,7 @@ beforeEach(async () => {
   db.delete(recipeFavorite).run();
   db.delete(user).run();
   db.delete(recipe).run();
-  userId = db.insert(user).values({ sub: "s1", name: "A", lastLoginAt: 1 }).returning({ id: user.id }).all()[0].id;
+  userId = db.insert(user).values({ id: "user-1", name: "A", email: "a@nomly.test" }).returning({ id: user.id }).all()[0].id;
   recipeId = db.insert(recipe).values({ title: "R" }).returning({ id: recipe.id }).all()[0].id;
 });
 

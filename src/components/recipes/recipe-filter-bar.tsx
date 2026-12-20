@@ -68,7 +68,7 @@ type Props = {
    *  planner) so the favorites filter stays out of those surfaces. */
   users?: FavoriteUserOption[];
   /** The viewer's user id — labels their dropdown entry "Meine". */
-  currentUserId?: number | null;
+  currentUserId?: string | null;
   /** Fold everything but the search behind a "Filter" toggle (the planner
    *  surfaces, where the list below needs the height). The open/closed choice
    *  is remembered under `storageKey`; until the user picks one, the filters

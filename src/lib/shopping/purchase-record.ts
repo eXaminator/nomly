@@ -29,7 +29,7 @@ export function recordPurchaseForCheck(
   ingredientId: number,
   purchasedAt: number,
   supermarketId: number | null = null,
-  userId: number | null = null,
+  userId: string | null = null,
 ): void {
   handle
     .delete(ingredientPurchase)

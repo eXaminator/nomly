@@ -22,8 +22,8 @@ export default function UsersSettingsPage() {
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">Benutzer</h1>
         <p className="text-[var(--color-muted-fg)]">
-          Per Login automatisch angelegt. Entfernen löscht den Benutzer und seine
-          Favoriten aus der lokalen Datenbank — beim nächsten Login wird er neu
+          Per Login automatisch angelegt. Entfernen löscht den Benutzer, meldet
+          ihn ab und löscht seine Favoriten — beim nächsten Login wird er neu
           angelegt.
         </p>
       </div>

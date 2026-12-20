@@ -1065,7 +1065,7 @@ export type PatchOptions = {
    * an API-token call). Recorded on the purchase so the learned order can
    * tell one person's walk from two people's interleaved check-offs.
    */
-  userId?: number | null;
+  userId?: string | null;
 };
 
 /** `id` when that supermarket exists, else null. */

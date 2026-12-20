@@ -73,7 +73,7 @@ export type PurchaseRow = {
   categoryId: number | null;
   purchasedAt: number;
   /** Who checked it off; null/absent when unknown (counts as one person). */
-  userId?: number | null;
+  userId?: string | null;
 };
 
 /** Weighted "before" observations: `before.get(a).get(b)` = weight of a < b. */

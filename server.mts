@@ -13,13 +13,11 @@ nextEnv.loadEnvConfig(process.cwd(), dev);
 async function main() {
   const { createServer } = await import("node:http");
   type IncomingMessage = import("node:http").IncomingMessage;
-  type ServerResponse = import("node:http").ServerResponse;
   const { default: next } = await import("next");
   const { WebSocketServer } = await import("ws");
   type WebSocket = import("ws").WebSocket;
-  const { getIronSession } = await import("iron-session");
-  const { sessionOptions, isSessionLive } = await import("./src/lib/session.ts");
-  type SessionData = import("./src/lib/session.ts").SessionData;
+  const { fromNodeHeaders } = await import("better-auth/node");
+  const { getAuth } = await import("./src/lib/auth/server.ts");
   const { extractBearer, verifyBearer } = await import("./src/lib/bearer.ts");
   const { sweepCheckedItems } = await import("./src/lib/shopping/sweeper.ts");
   const { onShoppingChanged, publishShoppingChanged } = await import(
@@ -47,18 +45,11 @@ async function main() {
     const rawToken = headerToken ?? queryToken;
     if (rawToken && verifyBearer(rawToken)) return true;
 
-    const fakeRes = {
-      getHeader: () => undefined,
-      setHeader: () => fakeRes,
-      headersSent: false,
-    } as unknown as ServerResponse;
     try {
-      const session = await getIronSession<Partial<SessionData>>(
-        req,
-        fakeRes,
-        sessionOptions(),
-      );
-      return isSessionLive(session);
+      const session = await getAuth().api.getSession({
+        headers: fromNodeHeaders(req.headers),
+      });
+      return session !== null;
     } catch {
       return false;
     }
