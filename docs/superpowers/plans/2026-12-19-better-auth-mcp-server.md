@@ -44,7 +44,7 @@ Ziel ist das Standard-Schema von better-auth, ohne Sonderfelder, Platzhalter ode
 ### A2 — Authentik über `genericOAuth`, keine lokalen Passwörter
 - Konfiguration: `genericOAuth({ config: [{ providerId: "authentik", discoveryUrl: OIDC_ISSUER + "/.well-known/openid-configuration", clientId, clientSecret, scopes: ["openid","profile","email","offline_access"], overrideUserInfo: true }] })`. `emailAndPassword` bleibt aus.
 - `/login` ist eine kleine Seite, die sofort `signIn` mit Authentik auslöst. Sie leitet weiter zu `next` oder zum laufenden OAuth-Authorize-Request des MCP-Flows.
-- In Authentik muss eine **neue Redirect-URI** eingetragen werden (`${BASE_URL}/api/auth/oauth2/callback/authentik`; der genaue Pfad wird in Phase 0 geprüft).
+- In Authentik muss eine **neue Redirect-URI** eingetragen werden: `${BASE_URL}/api/auth/callback/authentik` (in Phase 0 bestätigt).
 - Logout: better-auth `signOut`, danach wie bisher zu `OIDC_END_SESSION_URL`.
 
 ### A3 — Session-Lebensdauer wie bisher
@@ -65,9 +65,9 @@ Neu ohne Auth-Gate im Proxy: `/api/auth/*` (better-auth-Handler), `/api/mcp` (sc
 ### A5 — MCP-Endpunkt
 - `src/app/api/mcp/route.ts`: `createMcpHandler(() => buildNomlyMcpServer(), { legacy: "reject" })`, eingehängt hinter `requireMcpAuth(auth, …, { resource: BASE_URL + "/api/mcp" })`. Exportiert wird nur `POST`. Der Server ist zustandslos und braucht keinen Session-Store.
 - Plugins: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource, scopes })`, `cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" })` und zuletzt `nextCookies()`. `disabledPaths: ["/token"]` wie in der Doku.
-- Well-known-Routen: `app/.well-known/oauth-authorization-server/api/auth/route.ts` und `app/.well-known/oauth-protected-resource/api/mcp/route.ts`.
+- Well-known: eine Catch-all-Route `app/.well-known/[...path]/route.ts`, die an `auth.handler` weiterreicht (better-auth liefert beide Dokumente selbst).
 - `/consent`: zeigt den Client-Namen und die angefragten Scopes und bietet „Erlauben“ und „Ablehnen“ an (`authClient.oauth2.consent`).
-- Clients: CIMD ist der Standardweg. Dynamic Client Registration (DCR) wird nur eingeschaltet, wenn ein Ziel-Client CIMD noch nicht kann (wird in Phase 0 geprüft).
+- Clients: nur CIMD, DCR bleibt aus. Claude.ai und Claude Code nutzen CIMD (in Phase 0 geprüft).
 
 ### A6 — Scopes
 | Scope | Erlaubt |
@@ -108,12 +108,19 @@ Ein vitest-Test, `tests/mcp-coverage.test.ts`, durchsucht `src/app/api/v1/**/rou
 
 ## Phasen
 
-### Phase 0 — Spike und Verifikation (½–1 Tag)
-- better-auth 1.7 mit Drizzle-Adapter (`@better-auth/drizzle-adapter`), `npx auth generate` gegen das bestehende Schema; Tabellennamen-Mapping testen.
-- Genauen Callback-Pfad von `genericOAuth` und den Login-Aufruf (`signIn.social` vs. `signIn.oauth2`) prüfen. Kommt der Refresh-Token von Authentik an?
-- Wie verhält sich `requireMcpAuth` mit `authInfo` in `createMcpHandler.fetch`? Wie lesen Tools `authInfo`?
-- Ziel-Clients prüfen (Claude.ai Connector, Claude Code, ggf. ChatGPT): Unterstützen sie CIMD oder brauchen sie DCR? Welche Redirect-URIs nutzen sie?
-- Funktioniert der In-Process-Aufruf eines Route-Handlers aus `/api/mcp` heraus (`headers()`/`cookies()`-Kontext) in Next 16.4?
+### Phase 0 — Spike (erledigt 2026-12-20, Branch `spike-better-auth-mcp`, nicht zum Mergen)
+Lokal mit better-auth 1.7.31, `@better-auth/mcp`/`cimd` 1.7.31, `@modelcontextprotocol/server` 2.6.0 gegen den Dev-Server mit Dev-Seed. Ergebnisse:
+
+- **Zuordnung beim Login, bestätigt im Quellcode** (`handleOAuthUserInfo`): better-auth sucht zuerst über `(providerId, accountId)` und erst danach über die E-Mail. `genericOAuth` setzt `accountId` auf den `sub` aus dem ID-Token von Authentik, also genau den heute in `user.sub` gespeicherten Wert. Die vorab angelegten `account`-Zeilen greifen damit.
+- **Authentik:** Discovery gegen `auth.weingaertner.pro` funktioniert. Der Login startet mit `POST {basePath}/sign-in/social` `{ provider: "authentik" }`. Callback ist `{basePath}/callback/authentik`, in Prod also **`https://<host>/api/auth/callback/authentik`**. Diese URI muss in Authentik eingetragen werden. Die Scopes enthalten `offline_access`, Authentik liefert also einen Refresh-Token (wie heute). Den echten Login konnte ich ohne eingetragene localhost-Redirect-URI nicht durchspielen.
+- **OAuth-Ablauf für MCP, Ende-zu-Ende getestet:** authorize → `/consent` → `POST /oauth2/consent { accept, oauth_query }` → Code → Token mit PKCE und `resource`. Ergebnis: JWT-Access-Token mit `aud = …/api/mcp`, Refresh-Token und `sub` gleich der better-auth-User-ID. Ohne Token antwortet `/api/mcp` mit 401 und `WWW-Authenticate: Bearer resource_metadata=…`.
+  - Native Clients mit Loopback-Redirect brauchen `application_type: "native"`.
+  - Der Consent-POST verlangt einen `Origin`-Header, den der Browser ohnehin mitschickt.
+- **Well-known:** Die beiden Metadaten-Dokumente (`/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-authorization-server/api/auth`) liefert better-auth selbst über `onRequest`. Nötig ist nur eine Catch-all-Route `app/.well-known/[...path]/route.ts`, die an `auth.handler` weiterreicht. Die Auth-Server-Metadaten enthalten `client_id_metadata_document_supported: true`.
+- **MCP-SDK v2:** `createMcpHandler(factory, { legacy: "reject" })`. `requireMcpAuth` liefert die Token-Claims, daraus wird `authInfo` (`scopes`, `clientId`, `extra.sub`) gebaut. `authInfo` kommt sowohl in der Factory als auch im Tool an (`ctx.http.authInfo`). Clients müssen die Header `Mcp-Method`/`Mcp-Name` mitschicken, das erledigen die offiziellen Clients.
+- **Direkter Aufruf der Routen (A7), funktioniert:** `GET /api/v1/recipes` aus einem Tool liefert 200 mit 513 Rezepten. `PATCH /recipes/:id/favorite` setzt mit einem `AsyncLocalStorage`-Principal, den `getCurrentUser()` liest, den Favoriten für den richtigen Nutzer. `cookies()` innerhalb des MCP-Requests wirft keinen Fehler.
+- **Clients:** Laut den Connector-Docs von Claude nutzen Claude.ai (Web, Desktop, Mobile) und Claude Code **CIMD**, sobald der Server `client_id_metadata_document_supported: true` und `"none"` als Token-Auth-Methode anbietet. Beides ist der Fall. **DCR bleibt aus.** Claude.ai nutzt die Redirect-URI `https://claude.ai/api/mcp/auth_callback`, Claude Code einen Loopback-Redirect. Bekanntes Risiko: Ein Bug in Claude Code ab 2.1.80 betraf CIMD mit lokalem Callback-Port (Issue #37747), das beim ersten echten Test prüfen.
+- **Schema:** `npx auth@1.7.31 generate` erzeugt mit dem Drizzle-Adapter ein Drizzle-Schema mit snake_case-Spalten (`email_verified`, `created_at` als `timestamp_ms`, Text-IDs). Daraus werden die Tabellen in `schema.ts` übernommen, die Migration erzeugt wie gewohnt `drizzle-kit generate`. Den Umbau der Bestandsdaten (`user`, FKs, `account`-Zeilen) schreibe ich von Hand dazu.
 
 ### Phase 1a — Vorstufe: E-Mail-Adressen erfassen (eigener kleiner Deploy)
 Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in der DB. Damit die Umstellung sie sauber übernehmen kann, wird sie vorher erfasst:
