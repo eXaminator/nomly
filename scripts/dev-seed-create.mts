@@ -1,7 +1,7 @@
 /**
  * Builds the local-dev seed snapshot from a prod database dump.
  *
- *   npm run seed:dev:create [-- <path/to/prod.db>]
+ *   npm run seed:dev:create [-- <path/to/prod.db>] [--out <dir>]
  *
  * Source defaults to ./data/prod/nomly.db (falling back to the main checkout's
  * data/prod when run in a worktree). A `-wal` file next to the dump is merged
@@ -17,6 +17,7 @@
  * Stripped, because they are secrets or only make sense on the real server:
  *   - api_token          (token hashes)
  *   - session, verification (login sessions, OAuth state)
+ *   - jwks, oauth_*      (MCP signing keys, app grants and tokens)
  *   - account tokens     (Authentik access/refresh/id tokens; the user ↔
  *                         Authentik link itself is kept)
  *   - ical_feed          (private subscription URLs + cached calendar data)
@@ -50,8 +51,16 @@ function mainCheckout(): string {
   return dirname(commonDir);
 }
 
+// `--out <dir>` writes the seed elsewhere (e.g. to try the pipeline without
+// replacing the real seed); the positional argument is the source dump.
+const args = process.argv.slice(2);
+const outIndex = args.indexOf("--out");
+const outArg = outIndex >= 0 ? args[outIndex + 1] : undefined;
+const positional =
+  outIndex >= 0 ? args.filter((_, i) => i !== outIndex && i !== outIndex + 1) : args;
+
 function resolveSource(): string {
-  const arg = process.argv[2];
+  const arg = positional[0];
   if (arg) return resolve(arg);
   const local = resolve("data/prod/nomly.db");
   if (existsSync(local)) return local;
@@ -64,7 +73,7 @@ function isoDay(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-const OUT_DIR = join(mainCheckout(), "data/dev-seed");
+const OUT_DIR = outArg ? resolve(outArg) : join(mainCheckout(), "data/dev-seed");
 const OUT_DB = join(OUT_DIR, "nomly-dev.db");
 const OUT_META = join(OUT_DIR, "nomly-dev.json");
 
@@ -112,6 +121,21 @@ db.transaction(() => {
   );
   if (tables.has("session")) db.prepare("DELETE FROM session").run();
   if (tables.has("verification")) db.prepare("DELETE FROM verification").run();
+  // MCP / OAuth server state: the JWT signing keys and every grant and token
+  // issued to apps like Claude. None of it is valid against a dev server
+  // (other BASE_URL, other secret), and the keys and tokens are secrets.
+  for (const table of [
+    "oauth_access_token",
+    "oauth_refresh_token",
+    "oauth_consent",
+    "oauth_client_resource",
+    "oauth_client",
+    "oauth_resource",
+    "oauth_client_assertion",
+    "jwks",
+  ]) {
+    if (tables.has(table)) db.prepare(`DELETE FROM "${table}"`).run();
+  }
   if (tables.has("account")) {
     db.prepare(
       "UPDATE account SET access_token = NULL, refresh_token = NULL, id_token = NULL, access_token_expires_at = NULL, refresh_token_expires_at = NULL",

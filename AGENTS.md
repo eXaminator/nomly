@@ -11,7 +11,7 @@ The dev server reads `DATABASE_URL` from `.env.local` (defaults to `./data/nomly
 **Databases under `data/`:**
 - `data/nomly.db` — the normal local dev DB (`.env.local` default).
 - `data/prod/nomly.db` — **most recent prod copy.** Pulled manually with `scp 'docker-1:/DATA/AppData/nomly/data/nomly.db*' ./data/prod/` — the glob matters: prod runs in WAL mode, and recent changes can still sit in `nomly.db-wal`; copying only `nomly.db` silently drops them. Treat as pristine; never point the server at it directly (it would mutate the dump).
-- `data/dev-seed/nomly-dev.{db,json}` — **dev seed:** a sanitized prod snapshot (no API tokens, no iCal feeds, no photo paths) built by `npm run seed:dev:create` from `data/prod/`. It is prod data, so it stays in the gitignored `data/` of the main checkout; worktrees find it there.
+- `data/dev-seed/nomly-dev.{db,json}` — **dev seed:** a sanitized prod snapshot (no API tokens, sessions, login or OAuth tokens, MCP signing keys or app grants, no iCal feeds, no photo paths) built by `npm run seed:dev:create` from `data/prod/`. It is prod data, so it stays in the gitignored `data/` of the main checkout; worktrees find it there (a `data/dev-seed` inside a worktree would win — `--out <dir>` writes one elsewhere to try the pipeline). Users need an email since better-auth; seeds from before Phase 1a are refused with a hint to rebuild.
 - `data/nomly-prodtest.db` — disposable working copy of prod used to run dev against real data.
 
 **Kill the dev server (port 3000):**
