@@ -89,7 +89,7 @@ describe("walk corrections in the DB", () => {
       "@/lib/shopping/learned-order-db"
     );
     const { Apfel, Brot, Milch, Salz } = ctx.ids;
-    saveWalkCorrection(ctx.storeId, [Apfel, Salz, Brot, Milch], null, NOW - DAY);
+    saveWalkCorrection(ctx.storeId, [Apfel, Salz, Brot, Milch], [Salz], null, NOW - DAY);
 
     const walk = loadWalkOrder(ctx.storeId, NOW);
     expect(walk.items.map((i) => i.name)).toEqual(["Apfel", "Salz", "Brot", "Milch"]);
@@ -108,7 +108,7 @@ describe("walk corrections in the DB", () => {
       "@/lib/shopping/learned-order-db"
     );
     const { Apfel, Brot, Milch } = ctx.ids;
-    saveWalkCorrection(ctx.otherStoreId, [Milch, Brot, Apfel], null, NOW - DAY);
+    saveWalkCorrection(ctx.otherStoreId, [Milch, Brot, Apfel], [Milch, Brot, Apfel], null, NOW - DAY);
     const learned = loadLearnedOrders(NOW).get(ctx.otherStoreId);
     expect(learned?.ingredients.map((e) => e.ingredientId)).toEqual([Milch, Brot, Apfel]);
   });
@@ -117,12 +117,40 @@ describe("walk corrections in the DB", () => {
     const { db } = await import("@/db");
     const s = await import("@/db/schema");
     const { saveWalkCorrection } = await import("@/lib/shopping/learned-order-db");
-    saveWalkCorrection(ctx.storeId, [ctx.ids.Apfel, 999_999], null, NOW);
+    saveWalkCorrection(ctx.storeId, [ctx.ids.Apfel, 999_999], [ctx.ids.Apfel], null, NOW);
     expect(db.select().from(s.supermarketWalkCorrection).all()).toEqual([]);
-    saveWalkCorrection(ctx.storeId, [ctx.ids.Brot, 999_999, ctx.ids.Apfel], null, NOW);
+    saveWalkCorrection(ctx.storeId, [ctx.ids.Brot, 999_999, ctx.ids.Apfel], [ctx.ids.Brot], null, NOW);
     expect(
       db.select().from(s.supermarketWalkCorrectionItem).all().map((r) => r.ingredientId),
     ).toEqual([ctx.ids.Brot, ctx.ids.Apfel]);
+  });
+
+  it("stores which articles were moved and saves nothing without a move", async () => {
+    const { db } = await import("@/db");
+    const s = await import("@/db/schema");
+    const { saveWalkCorrection } = await import("@/lib/shopping/learned-order-db");
+    const { Apfel, Brot, Milch } = ctx.ids;
+    saveWalkCorrection(ctx.storeId, [Apfel, Brot, Milch], [], null, NOW);
+    expect(db.select().from(s.supermarketWalkCorrection).all()).toEqual([]);
+    saveWalkCorrection(ctx.storeId, [Apfel, Milch, Brot], [Milch], null, NOW);
+    expect(
+      db
+        .select()
+        .from(s.supermarketWalkCorrectionItem)
+        .all()
+        .map((r) => [r.ingredientId, r.moved]),
+    ).toEqual([
+      [Apfel, false],
+      [Milch, true],
+      [Brot, false],
+    ]);
+  });
+
+  it("reports strength, evidence and neighbour relations per article", async () => {
+    const { loadWalkOrder } = await import("@/lib/shopping/learned-order-db");
+    const walk = loadWalkOrder(ctx.storeId, NOW);
+    expect(walk.items[0]).toMatchObject({ name: "Apfel", relation: null, strength: 0 });
+    expect(walk.items[1]).toMatchObject({ name: "Brot", relation: "observed", evidence: 6 });
   });
 
   it("a deleted article drops out, a deleted store takes its corrections along", async () => {
@@ -133,7 +161,7 @@ describe("walk corrections in the DB", () => {
       "@/lib/shopping/learned-order-db"
     );
     const { Apfel, Brot, Milch, Salz } = ctx.ids;
-    saveWalkCorrection(ctx.storeId, [Salz, Apfel, Brot, Milch], null, NOW - DAY);
+    saveWalkCorrection(ctx.storeId, [Salz, Apfel, Brot, Milch], [Salz], null, NOW - DAY);
     db.delete(s.ingredient).where(eq(s.ingredient.id, Salz)).run();
     expect(loadWalkOrder(ctx.storeId, NOW).items.map((i) => i.name)).toEqual([
       "Apfel",

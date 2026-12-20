@@ -30,11 +30,26 @@ import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@/components/ui/button";
 import { SelectSearch } from "@/components/ui/select-search";
 import { cn } from "@/lib/cn";
+import type { WalkRelation } from "@/lib/shopping/learned-order";
 
 export type WalkOrderItem = {
   ingredientId: number;
   name: string;
   categoryName: string | null;
+  /** What the learned order says about the article (absent for articles
+   *  added in the editor): see `computeWalkOrder`. */
+  stats?: {
+    strength: number;
+    evidence: number;
+    relation: WalkRelation | null;
+    tie: boolean;
+  };
+};
+
+const RELATION_LABEL: Record<WalkRelation, string> = {
+  observed: "zusammen gekauft",
+  category: "nach Kategorie",
+  inferred: "abgeleitet",
 };
 
 /** Moves the item at `from` to just behind the item at `after` (-1 = to the
@@ -52,21 +67,37 @@ export function moveBehind<T>(list: T[], from: number, after: number): T[] {
  * The store's walking order as an editable list ("Laufweg" tab). Three ways
  * to move an article: drag it by the handle, step it with the arrows, or tap
  * its move button and then the article it belongs behind — the one that
- * works on a phone for a long list.
+ * works on a phone for a long list. Every change reports the article that
+ * was moved: only those get placed by the saved correction.
  */
 export function WalkOrderEditor({
   items,
+  original,
+  moved,
   correctedAt,
   dirty,
   onChange,
   onReset,
 }: {
   items: WalkOrderItem[];
+  /** The order as loaded — neighbour relations only hold where unchanged. */
+  original: WalkOrderItem[];
+  moved: ReadonlySet<number>;
   correctedAt: number | null;
   dirty: boolean;
-  onChange: (next: WalkOrderItem[]) => void;
+  onChange: (next: WalkOrderItem[], movedId: number) => void;
   onReset: () => void;
 }) {
+  const originalPrev = React.useMemo(
+    () =>
+      new Map(
+        original.map((item, i) => [
+          item.ingredientId,
+          i > 0 ? original[i - 1].ingredientId : null,
+        ]),
+      ),
+    [original],
+  );
   const [picked, setPicked] = React.useState<number | null>(null);
   const pickedIndex =
     picked == null ? -1 : items.findIndex((i) => i.ingredientId === picked);
@@ -85,18 +116,18 @@ export function WalkOrderEditor({
     const from = items.findIndex((i) => i.ingredientId === active.id);
     const to = items.findIndex((i) => i.ingredientId === over.id);
     if (from === -1 || to === -1) return;
-    onChange(arrayMove(items, from, to));
+    onChange(arrayMove(items, from, to), Number(active.id));
   }
 
   function step(index: number, offset: -1 | 1) {
     const j = index + offset;
     if (j < 0 || j >= items.length) return;
-    onChange(arrayMove(items, index, j));
+    onChange(arrayMove(items, index, j), items[index].ingredientId);
   }
 
   function placePickedBehind(after: number) {
     if (pickedIndex < 0) return;
-    onChange(moveBehind(items, pickedIndex, after));
+    onChange(moveBehind(items, pickedIndex, after), items[pickedIndex].ingredientId);
     setPicked(null);
   }
 
@@ -129,10 +160,13 @@ export function WalkOrderEditor({
     next: { id: number; name: string; detail?: string } | null,
   ) {
     if (!next || items.some((i) => i.ingredientId === next.id)) return;
-    onChange([
-      ...items,
-      { ingredientId: next.id, name: next.name, categoryName: next.detail ?? null },
-    ]);
+    onChange(
+      [
+        ...items,
+        { ingredientId: next.id, name: next.name, categoryName: next.detail ?? null },
+      ],
+      next.id,
+    );
     // Picked right away: the next tap puts it where it belongs.
     setPicked(next.id);
   }
@@ -147,6 +181,16 @@ export function WalkOrderEditor({
         {correctedAt != null ? (
           <> Zuletzt korrigiert am {formatDate(correctedAt)}.</>
         ) : null}
+      </p>
+      <p className="text-xs text-[var(--color-muted-fg)]">
+        Gespeichert werden nur die Artikel, die du verschiebst. Ihre Position
+        gilt dann gegenüber allen anderen. Was du nicht anfasst, bleibt offen
+        und wird weiter gelernt. Pro Artikel steht der <strong>Wert</strong>{" "}
+        (0 = vorne, 100 = hinten), die Zahl der <strong>Belege</strong>{" "}
+        (Vergleiche mit anderen Artikeln) und woher die Reihenfolge zum Artikel
+        davor kommt: zusammen gekauft, nach Kategorie oder nur abgeleitet.{" "}
+        <span className="text-[var(--color-warning)]">≈ Gleichstand</span>{" "}
+        heißt: Das Modell kann die beiden kaum unterscheiden.
       </p>
 
       {pickedItem ? (
@@ -200,6 +244,14 @@ export function WalkOrderEditor({
                   total={items.length}
                   pickMode={pickedItem != null}
                   isPicked={item.ingredientId === picked}
+                  moved={moved.has(item.ingredientId)}
+                  // The relation to the previous article only holds while
+                  // that is still the article it was computed against.
+                  relationValid={
+                    idx > 0 &&
+                    originalPrev.get(item.ingredientId) ===
+                      items[idx - 1].ingredientId
+                  }
                   onPick={() =>
                     setPicked((p) =>
                       p === item.ingredientId ? null : item.ingredientId,
@@ -241,6 +293,8 @@ function WalkOrderRow({
   total,
   pickMode,
   isPicked,
+  moved,
+  relationValid,
   onPick,
   onPlaceBehind,
   onMoveUp,
@@ -251,6 +305,8 @@ function WalkOrderRow({
   total: number;
   pickMode: boolean;
   isPicked: boolean;
+  moved: boolean;
+  relationValid: boolean;
   onPick: () => void;
   onPlaceBehind: () => void;
   onMoveUp: () => void;
@@ -267,13 +323,16 @@ function WalkOrderRow({
       <span className="w-7 shrink-0 text-xs tabular-nums text-[var(--color-muted-fg)]">
         {index + 1}.
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm">
-        {item.name}
-        {item.categoryName ? (
-          <span className="ml-2 text-xs text-[var(--color-muted-fg)]">
-            {item.categoryName}
-          </span>
-        ) : null}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm">
+          {item.name}
+          {item.categoryName ? (
+            <span className="ml-2 text-xs text-[var(--color-muted-fg)]">
+              {item.categoryName}
+            </span>
+          ) : null}
+        </span>
+        <WalkStats item={item} moved={moved} relationValid={relationValid} />
       </span>
     </>
   );
@@ -349,6 +408,57 @@ function WalkOrderRow({
         </>
       )}
     </li>
+  );
+}
+
+function WalkStats({
+  item,
+  moved,
+  relationValid,
+}: {
+  item: WalkOrderItem;
+  moved: boolean;
+  relationValid: boolean;
+}) {
+  const { stats } = item;
+  const parts: React.ReactNode[] = [];
+  if (moved) {
+    parts.push(
+      <span key="moved" className="font-medium text-[var(--color-accent)]">
+        verschoben
+      </span>,
+    );
+  }
+  if (stats) {
+    parts.push(
+      <span key="value">Wert {Math.round(stats.strength * 100)}</span>,
+      <span key="evidence">
+        {stats.evidence} {stats.evidence === 1 ? "Beleg" : "Belege"}
+      </span>,
+    );
+    if (relationValid && stats.relation) {
+      parts.push(<span key="relation">{RELATION_LABEL[stats.relation]}</span>);
+      if (stats.tie) {
+        parts.push(
+          <span key="tie" className="text-[var(--color-warning)]">
+            ≈ Gleichstand
+          </span>,
+        );
+      }
+    }
+  } else if (!moved) {
+    parts.push(<span key="new">neu</span>);
+  }
+  if (parts.length === 0) return null;
+  return (
+    <span className="flex flex-wrap gap-x-1.5 text-[11px] leading-4 text-[var(--color-muted-fg)]">
+      {parts.map((p, i) => (
+        <React.Fragment key={i}>
+          {i > 0 ? <span aria-hidden>·</span> : null}
+          {p}
+        </React.Fragment>
+      ))}
+    </span>
   );
 }
 
