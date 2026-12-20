@@ -150,15 +150,31 @@ Die E-Mail-Adresse steht heute nur in Authentik und im Session-Cookie, nicht in 
 2. Lückenanalyse: Alle `page.tsx` unter `(app)` und `embed` wurden gegen die API abgeglichen. Einzige echte Lücke waren die iCal-Termine im Planer. Neu ist `GET /api/v1/calendar-events?from&to`: Termine aller aktiven Feeds nach Datum, wie im Planer, und es stößt wie die Seite das Aktualisieren veralteter Feeds im Hintergrund an. Alles andere, was Seiten direkt aus `src/lib` lesen, gibt es auch über die API. `getMealDateForRecipe` (Rezeptseite mit `?meal=`) ergibt sich aus `GET /meal-plans`.
 3. Das Exportieren der Inline-zod-Schemas aus den Routen geschieht in Phase 4 pro Tool, dort, wo das Schema gebraucht wird.
 
-### Phase 3 — MCP-Grundgerüst
-1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (Client-Plugin für die Consent-Seite), `@modelcontextprotocol/server`.
-2. Plugins wie in A5. Migration für `jwks` und die OAuth-Tabellen.
-3. `/login`, `/consent` und die Well-known-Routen. Bypass-Liste im Proxy und Service Worker anpassen.
-4. `src/lib/mcp/`: `server.ts` (Registry), `call-route.ts`, `result.ts` (Response → Tool-Ergebnis, Fehler-Mapping), `scopes.ts`.
-5. Erste Tools zum Durchstich: `recipes_search`, `shopping_list_get`, `shopping_item_add`, `shopping_item_update`.
-6. Manuell Ende-zu-Ende testen: MCP Inspector, `claude mcp add --transport http nomly https://…/api/mcp`, Claude.ai Connector.
+### Phase 3 — MCP-Grundgerüst — umgesetzt 2026-12-20
+1. Abhängigkeiten: `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/oauth-provider` (1.7.31) und `@modelcontextprotocol/server` (2.6.0), exakt gepinnt.
+2. Plugins in `getAuth()`: `jwt({ disableSettingJwtHeader: true })`, `mcp({ loginPage: "/login", consentPage: "/consent", resource: <BASE_URL>/api/mcp, scopes })` und `cimd({ metadataProfile: "mcp-2026-07-28" })`, dazu `disabledPaths: ["/token"]`. DCR bleibt aus. Migration `0059` legt nur neue Tabellen an (`jwks`, `oauth_*`).
+3. Seiten und Routen:
+   - `/login` reicht die signierte Autorisierungsanfrage (`sig=…`) als `oauth_query` an den Authentik-Login weiter. Nach dem Callback setzt better-auth die Autorisierung fort.
+   - `/consent` zeigt Client, Nutzer und Berechtigungen (deutsche Texte in `scope-labels.ts`) und sendet „Erlauben“ bzw. „Ablehnen“ an `/api/auth/oauth2/consent`.
+   - `/.well-known/[...path]` reicht an `auth.handler` weiter.
+   - Der Proxy lässt `/.well-known/` und `/api/mcp` ohne Session durch.
+4. `src/lib/mcp/`:
+   - `handler.ts`: `requireMcpAuth` → `runAsPrincipal` → `createMcpHandler({ legacy: "reject" })`
+   - `server.ts`: Tool-Registry und Filter nach Scopes. Ein Token ohne `nomly:write` sieht die Schreib-Tools gar nicht.
+   - `call-route.ts`, `result.ts`, `tool.ts` (`defineTool` mit `covers`)
+   - `route-inventory.ts`
+5. Erste Tools: `recipes_search`, `recipe_get`, `shopping_list_get`, `shopping_item_add`, `shopping_item_update`, `shopping_item_delete`.
+6. Paritätstest `tests/mcp-coverage.test.ts`: Die API hat **148** Endpunkte (nicht ~185 wie geschätzt), 6 sind abgedeckt. `PENDING` listet die übrigen 142 und muss in Phase 4 leer werden.
+7. Lokal Ende-zu-Ende geprüft:
+   - Discovery-Dokumente
+   - Autorisierung ohne Session → `/login` mit signierter Anfrage → Authentik mit gesetztem State
+   - Autorisierung mit Session → `/consent` → Code → Token mit Refresh-Token
+   - `tools/list` je nach Scopes
+   - alle sechs Tools, einschließlich Validierungsfehler und 404 als Tool-Fehler
+   - ungültiges Token → 401 mit `resource_metadata`
+   - Nicht lokal testbar: CIMD (der Client-Metadaten-Fetch braucht HTTPS) und der echte Authentik-Rückweg. Beides wird mit Claude gegen Prod getestet.
 
-### Phase 4 — Vollständiger Tool-Katalog
+### Phase 4 — Vollständiger Tool-Katalog (PENDING in tests/mcp-coverage.test.ts auf leer bringen)
 - Alle Bereiche aus A8 umsetzen, ein Modul pro Bereich (`src/lib/mcp/tools/{recipes,plan,shopping,staples,masterdata,ingredients,ical,admin}.ts`).
 - Paritätstest (A9) aktivieren.
 - Unit-Tests pro Bereich: Tool im Prozess über den SDK-Client gegen eine Test-DB aufrufen, mit gesetztem Principal. Auch Scope-Verweigerung testen.

@@ -5,7 +5,7 @@
 // - Caches static assets + supermarket/category data only. The shopping
 //   list itself is owned by IndexedDB on the client.
 
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const SHELL_CACHE  = `nomly-shell-${CACHE_VERSION}`;
 const DATA_CACHE   = `nomly-data-${CACHE_VERSION}`;
 const STATIC_CACHE = `nomly-static-${CACHE_VERSION}`;

@@ -11,11 +11,21 @@ import {
   sealEmbedSession,
 } from "@/lib/embed-session";
 
-const BYPASS_PREFIXES = ["/api/auth/", "/api/health", "/_next/", "/favicon"];
+const BYPASS_PREFIXES = [
+  "/api/auth/",
+  "/api/health",
+  "/_next/",
+  "/favicon",
+  // OAuth discovery for MCP clients — public by definition.
+  "/.well-known/",
+];
 const BYPASS_EXACT = new Set([
   // Login start and logout — they must work without a session.
   "/login",
   "/logout",
+  // The MCP endpoint checks its own OAuth access tokens (and must answer an
+  // unauthenticated client with its 401 + resource-metadata challenge).
+  "/api/mcp",
   "/manifest.webmanifest",
   "/robots.txt",
   "/sw.js",
