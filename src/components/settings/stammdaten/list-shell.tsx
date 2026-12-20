@@ -493,80 +493,83 @@ export function ListShell<TItem>({
               </div>
             ) : null}
           </div>
-          <table className="w-full text-sm max-md:block">
-            <thead className="bg-[var(--color-muted)] text-left text-xs uppercase tracking-wide text-[var(--color-muted-fg)] max-md:hidden">
-              <tr>
-                <th className="px-3 py-2 w-10">
-                  <Checkbox
-                    checked={
-                      someFilteredSelected
-                        ? "indeterminate"
-                        : allFilteredSelected
-                    }
-                    onCheckedChange={() => toggleSelectAll()}
-                    aria-label="Alle auswählen"
-                  />
-                </th>
-                {columns.map((c) => {
-                  const sortable = c.sortValue !== undefined;
-                  const active = sortable && sort?.key === c.key;
-                  const Icon = !sortable
-                    ? null
-                    : !active
-                      ? ArrowUpDown
-                      : sort?.dir === "asc"
-                        ? ArrowUp
-                        : ArrowDown;
-                  const ariaSort: "ascending" | "descending" | "none" = active
-                    ? sort?.dir === "asc"
-                      ? "ascending"
-                      : "descending"
-                    : "none";
-                  return (
-                    <th
-                      key={c.key}
-                      className={cn("px-3 py-2 font-medium", c.className)}
-                      aria-sort={sortable ? ariaSort : undefined}
-                    >
-                      {sortable ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleSort(c.key)}
-                          className={cn(
-                            "inline-flex items-center gap-1 uppercase tracking-wide",
-                            active
-                              ? "text-[var(--color-fg)]"
-                              : "hover:text-[var(--color-fg)]",
-                          )}
-                        >
-                          {c.header}
-                          {Icon ? (
-                            <Icon
-                              className={cn(
-                                "size-3",
-                                active ? "opacity-100" : "opacity-40",
-                              )}
-                            />
-                          ) : null}
-                        </button>
-                      ) : (
-                        c.header
-                      )}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <ListTableBody
-              filtered={filtered}
-              selectedIds={selectedIds}
-              columns={columns}
-              idOf={idOf}
-              nameOf={nameOf}
-              onOpenEdit={openEdit}
-              onToggleRow={toggleRow}
-            />
-          </table>
+          {/* Wide tables scroll sideways instead of clipping their last columns. */}
+          <div className="md:overflow-x-auto">
+            <table className="w-full text-sm max-md:block">
+              <thead className="bg-[var(--color-muted)] text-left text-xs uppercase tracking-wide text-[var(--color-muted-fg)] max-md:hidden">
+                <tr>
+                  <th className="px-3 py-2 w-10">
+                    <Checkbox
+                      checked={
+                        someFilteredSelected
+                          ? "indeterminate"
+                          : allFilteredSelected
+                      }
+                      onCheckedChange={() => toggleSelectAll()}
+                      aria-label="Alle auswählen"
+                    />
+                  </th>
+                  {columns.map((c) => {
+                    const sortable = c.sortValue !== undefined;
+                    const active = sortable && sort?.key === c.key;
+                    const Icon = !sortable
+                      ? null
+                      : !active
+                        ? ArrowUpDown
+                        : sort?.dir === "asc"
+                          ? ArrowUp
+                          : ArrowDown;
+                    const ariaSort: "ascending" | "descending" | "none" = active
+                      ? sort?.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none";
+                    return (
+                      <th
+                        key={c.key}
+                        className={cn("px-3 py-2 font-medium", c.className)}
+                        aria-sort={sortable ? ariaSort : undefined}
+                      >
+                        {sortable ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(c.key)}
+                            className={cn(
+                              "inline-flex items-center gap-1 uppercase tracking-wide",
+                              active
+                                ? "text-[var(--color-fg)]"
+                                : "hover:text-[var(--color-fg)]",
+                            )}
+                          >
+                            {c.header}
+                            {Icon ? (
+                              <Icon
+                                className={cn(
+                                  "size-3",
+                                  active ? "opacity-100" : "opacity-40",
+                                )}
+                              />
+                            ) : null}
+                          </button>
+                        ) : (
+                          c.header
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <ListTableBody
+                filtered={filtered}
+                selectedIds={selectedIds}
+                columns={columns}
+                idOf={idOf}
+                nameOf={nameOf}
+                onOpenEdit={openEdit}
+                onToggleRow={toggleRow}
+              />
+            </table>
+          </div>
         </div>
       )}
 

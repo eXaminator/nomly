@@ -9,6 +9,7 @@ import { useUrlBoolean, useUrlString } from "@/lib/url-state";
 
 import { BulkIngredientDialog } from "../bulk-ingredient-dialog";
 import { BulkConversionDialog } from "../bulk-conversion-dialog";
+import { AddToStapleGroupDialog } from "../add-to-staple-group-dialog";
 import {
   IngredientForm,
   type IngredientItem,
@@ -119,42 +120,52 @@ const columns: ColumnDef<IngredientItem>[] = [
     sortValue: (item) => item.defaultCategoryName,
   },
   {
+    key: "defaultUnit",
+    header: "Einheit",
+    // Canonical-name default unit, in its chosen spelling (alias or canonical).
+    cell: (item) =>
+      item.defaultUnitName ? (
+        <span>{item.defaultUnitName}</span>
+      ) : (
+        <span className="text-[var(--color-muted-fg)]">—</span>
+      ),
+    sortValue: (item) => item.defaultUnitName,
+  },
+  {
     key: "cadence",
     header: "Kaufrhythmus",
     // Early in the row: the table scrolls sideways on narrower screens.
-    // Average gap between purchases with its span (shortest → longest); empty
-    // until three purchase days exist, so the phone card skips the line.
+    // Average gap between purchases with its span (shortest → longest),
+    // labelled on the bar itself; empty until three purchase days exist, so
+    // the phone card skips the line.
     cell: (item) => <CadenceRange stats={item.purchaseStats} />,
     sortValue: (item) => item.purchaseStats.averageIntervalDays,
   },
   {
-    key: "diet",
-    header: "Diät",
-    cell: (item) =>
-      item.dietaryClass ? (
-        <Badge variant={DIET_VARIANT[item.dietaryClass]}>
-          {DIET_LABEL[item.dietaryClass]}
-        </Badge>
-      ) : (
-        <span className="text-[var(--color-muted-fg)]">—</span>
-      ),
-    sortValue: (item) => (item.dietaryClass ? DIET_RANK[item.dietaryClass] : null),
-  },
-  {
-    key: "equipment",
-    header: "Typ",
-    cell: (item) =>
-      item.isEquipment ? <Badge variant="outline">Ausrüstung</Badge> : null,
-    sortValue: (item) => item.isEquipment,
-  },
-  {
-    key: "exclude",
-    header: "Liste",
-    cell: (item) =>
-      item.excludeFromShoppingList ? (
-        <Badge variant="outline">ausgeschlossen</Badge>
-      ) : null,
-    sortValue: (item) => item.excludeFromShoppingList,
+    key: "classification",
+    header: "Klassifizierung",
+    cell: (item) => {
+      if (!item.dietaryClass && !item.isEquipment) {
+        return <span className="text-[var(--color-muted-fg)]">—</span>;
+      }
+      return (
+        <span className="flex flex-wrap gap-1">
+          {item.dietaryClass ? (
+            <Badge variant={DIET_VARIANT[item.dietaryClass]}>
+              {DIET_LABEL[item.dietaryClass]}
+            </Badge>
+          ) : null}
+          {item.isEquipment ? <Badge variant="outline">Ausrüstung</Badge> : null}
+        </span>
+      );
+    },
+    // Diet first (vegan < vegetarisch < tierisch), equipment after plain
+    // articles of the same class; neither set sinks to the end.
+    sortValue: (item) => {
+      if (!item.dietaryClass && !item.isEquipment) return null;
+      const diet = item.dietaryClass ? DIET_RANK[item.dietaryClass] : 3;
+      return diet * 2 + (item.isEquipment ? 1 : 0);
+    },
   },
   {
     key: "unavailable",
@@ -183,7 +194,7 @@ const columns: ColumnDef<IngredientItem>[] = [
     key: "refs",
     header: "Verwendung",
     cell: (item) => (
-      <span className="text-[var(--color-muted-fg)]">
+      <span className="whitespace-nowrap text-[var(--color-muted-fg)]">
         {item.recipeRefCount} Rezepte
       </span>
     ),
@@ -249,6 +260,9 @@ export function IngredientPageClient({
     items: IngredientItem[];
     onApplied: () => void;
   } | null>(null);
+  const [stapleDialogItems, setStapleDialogItems] = React.useState<
+    IngredientItem[] | null
+  >(null);
 
   const applyFilters = React.useCallback(
     (item: IngredientItem) => {
@@ -374,6 +388,13 @@ export function IngredientPageClient({
             >
               Umrechnungen
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setStapleDialogItems(selectedItems)}
+            >
+              Zu Standardliste
+            </Button>
           </>
         )}
       />
@@ -392,6 +413,13 @@ export function IngredientPageClient({
           selectedItems={conversionDialog.items}
           onClose={() => setConversionDialog(null)}
           onApplied={conversionDialog.onApplied}
+        />
+      ) : null}
+      {stapleDialogItems ? (
+        <AddToStapleGroupDialog
+          open={true}
+          selectedItems={stapleDialogItems}
+          onClose={() => setStapleDialogItems(null)}
         />
       ) : null}
     </>
