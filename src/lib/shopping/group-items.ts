@@ -349,9 +349,20 @@ export function groupShoppingItems(
     });
   });
 
+  // The walking order is computed over open AND checked articles, and only
+  // then are the checked ones dropped. Placement rules that depend on what
+  // else is on the list (an unlearned article joins its category's first run)
+  // would otherwise re-anchor as articles get checked off: tick off the rest
+  // of that run and the remaining article jumps to the category's next run.
+  // With checked articles kept as anchors, nothing moves while you shop, and
+  // an un-checked article returns to exactly where it was.
   const openGroups: ShoppingGroup[] =
     learned && sm
-      ? runsByCategory(sortByLearnedOrder(open, sm, learned))
+      ? runsByCategory(
+          sortByLearnedOrder([...open, ...checked], sm, learned).filter(
+            (i) => !i.checked,
+          ),
+        )
       : ordered.map((b) => ({
           key: `cat-${b.categoryId ?? "none"}`,
           label: b.categoryName,
