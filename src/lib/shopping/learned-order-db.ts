@@ -1,21 +1,28 @@
-import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { db } from "../../db/index.ts";
-import { ingredient, ingredientPurchase } from "../../db/schema.ts";
 import {
+  category,
+  ingredient,
+  ingredientPurchase,
+  supermarketWalkCorrection,
+  supermarketWalkCorrectionItem,
+} from "../../db/schema.ts";
+import {
+  MAX_CORRECTIONS,
   WINDOW_SECONDS,
   computeLearnedOrder,
+  computeWalkOrder,
   hasLearnedOrder,
   type LearnedOrder,
   type PurchaseRow,
+  type WalkCorrection,
 } from "./learned-order.ts";
 
-/**
- * Learned order of every supermarket with check-off history in the last
- * {@link WINDOW_SECONDS}. One query; stores without history are absent.
- */
-export function loadLearnedOrders(
-  nowSeconds: number = Math.floor(Date.now() / 1000),
-): Map<number, LearnedOrder> {
+/** Purchase rows within the window, per store (one store when given). */
+function loadPurchaseRows(
+  nowSeconds: number,
+  supermarketId?: number,
+): Map<number, PurchaseRow[]> {
   const rows = db
     .select({
       id: ingredientPurchase.id,
@@ -29,7 +36,9 @@ export function loadLearnedOrders(
     .innerJoin(ingredient, eq(ingredient.id, ingredientPurchase.ingredientId))
     .where(
       and(
-        isNotNull(ingredientPurchase.supermarketId),
+        supermarketId != null
+          ? eq(ingredientPurchase.supermarketId, supermarketId)
+          : isNotNull(ingredientPurchase.supermarketId),
         gt(ingredientPurchase.purchasedAt, nowSeconds - WINDOW_SECONDS),
       ),
     )
@@ -53,12 +62,201 @@ export function loadLearnedOrders(
     });
     byStore.set(storeId, list);
   }
+  return byStore;
+}
+
+/**
+ * The newest {@link MAX_CORRECTIONS} walk corrections within the window, per
+ * store (one store when given), with each article's current category.
+ */
+export function loadWalkCorrections(
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  supermarketId?: number,
+): Map<number, WalkCorrection[]> {
+  const heads = db
+    .select({
+      id: supermarketWalkCorrection.id,
+      supermarketId: supermarketWalkCorrection.supermarketId,
+      createdAt: supermarketWalkCorrection.createdAt,
+    })
+    .from(supermarketWalkCorrection)
+    .where(
+      and(
+        supermarketId != null
+          ? eq(supermarketWalkCorrection.supermarketId, supermarketId)
+          : undefined,
+        gt(supermarketWalkCorrection.createdAt, nowSeconds - WINDOW_SECONDS),
+      ),
+    )
+    .orderBy(
+      desc(supermarketWalkCorrection.createdAt),
+      desc(supermarketWalkCorrection.id),
+    )
+    .all();
+  const kept: typeof heads = [];
+  const perStore = new Map<number, number>();
+  for (const h of heads) {
+    const n = perStore.get(h.supermarketId) ?? 0;
+    if (n >= MAX_CORRECTIONS) continue;
+    perStore.set(h.supermarketId, n + 1);
+    kept.push(h);
+  }
+  const out = new Map<number, WalkCorrection[]>();
+  if (kept.length === 0) return out;
+
+  const items = db
+    .select({
+      correctionId: supermarketWalkCorrectionItem.correctionId,
+      ingredientId: supermarketWalkCorrectionItem.ingredientId,
+      categoryId: ingredient.defaultCategoryId,
+    })
+    .from(supermarketWalkCorrectionItem)
+    .innerJoin(
+      ingredient,
+      eq(ingredient.id, supermarketWalkCorrectionItem.ingredientId),
+    )
+    .where(
+      inArray(
+        supermarketWalkCorrectionItem.correctionId,
+        kept.map((h) => h.id),
+      ),
+    )
+    .orderBy(
+      asc(supermarketWalkCorrectionItem.correctionId),
+      asc(supermarketWalkCorrectionItem.position),
+    )
+    .all();
+  const itemsOf = new Map<number, WalkCorrection["items"]>();
+  for (const i of items) {
+    const list = itemsOf.get(i.correctionId) ?? [];
+    list.push({ ingredientId: i.ingredientId, categoryId: i.categoryId });
+    itemsOf.set(i.correctionId, list);
+  }
+  for (const h of kept) {
+    const list = out.get(h.supermarketId) ?? [];
+    list.push({ createdAt: h.createdAt, items: itemsOf.get(h.id) ?? [] });
+    out.set(h.supermarketId, list);
+  }
+  return out;
+}
+
+/**
+ * Learned order of every supermarket with check-off history or walk
+ * corrections in the last {@link WINDOW_SECONDS}. Stores without either are
+ * absent.
+ */
+export function loadLearnedOrders(
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Map<number, LearnedOrder> {
+  const rowsByStore = loadPurchaseRows(nowSeconds);
+  const correctionsByStore = loadWalkCorrections(nowSeconds);
+  const storeIds = new Set([...rowsByStore.keys(), ...correctionsByStore.keys()]);
   const result = new Map<number, LearnedOrder>();
-  for (const [storeId, list] of byStore) {
-    const order = computeLearnedOrder(list);
+  for (const storeId of storeIds) {
+    const order = computeLearnedOrder(
+      rowsByStore.get(storeId) ?? [],
+      correctionsByStore.get(storeId) ?? [],
+    );
     if (hasLearnedOrder(order)) result.set(storeId, order);
   }
   return result;
+}
+
+export type WalkOrderEntry = {
+  ingredientId: number;
+  name: string;
+  categoryId: number | null;
+  categoryName: string | null;
+};
+
+export type WalkOrder = {
+  items: WalkOrderEntry[];
+  /** When the newest correction in the window was saved, or null. */
+  correctedAt: number | null;
+};
+
+/** The full current walking order of one store, for the "Laufweg" editor. */
+export function loadWalkOrder(
+  supermarketId: number,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): WalkOrder {
+  const rows = loadPurchaseRows(nowSeconds, supermarketId).get(supermarketId) ?? [];
+  const corrections =
+    loadWalkCorrections(nowSeconds, supermarketId).get(supermarketId) ?? [];
+  const ids = computeWalkOrder(rows, corrections);
+  if (ids.length === 0) return { items: [], correctedAt: null };
+  const info = new Map(
+    db
+      .select({
+        id: ingredient.id,
+        name: ingredient.name,
+        categoryId: ingredient.defaultCategoryId,
+        categoryName: category.name,
+      })
+      .from(ingredient)
+      .leftJoin(category, eq(category.id, ingredient.defaultCategoryId))
+      .where(inArray(ingredient.id, ids))
+      .all()
+      .map((r) => [r.id, r]),
+  );
+  const items: WalkOrderEntry[] = [];
+  for (const id of ids) {
+    const r = info.get(id);
+    if (!r) continue;
+    items.push({
+      ingredientId: id,
+      name: r.name,
+      categoryId: r.categoryId,
+      categoryName: r.categoryName,
+    });
+  }
+  const correctedAt = corrections.length
+    ? Math.max(...corrections.map((c) => c.createdAt))
+    : null;
+  return { items, correctedAt };
+}
+
+/**
+ * Saves a hand-corrected walking order for one store (articles first →
+ * last). From now on the learned order starts from it — see
+ * `computeLearnedOrder`. Unknown article ids are dropped, duplicates keep
+ * their first position.
+ */
+export function saveWalkCorrection(
+  supermarketId: number,
+  ingredientIds: number[],
+  userId: string | null,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): void {
+  const unique = [...new Set(ingredientIds)];
+  const known = new Set(
+    unique.length
+      ? db
+          .select({ id: ingredient.id })
+          .from(ingredient)
+          .where(inArray(ingredient.id, unique))
+          .all()
+          .map((r) => r.id)
+      : [],
+  );
+  const ordered = unique.filter((id) => known.has(id));
+  if (ordered.length < 2) return;
+  db.transaction((tx) => {
+    const { id } = tx
+      .insert(supermarketWalkCorrection)
+      .values({ supermarketId, userId, createdAt: nowSeconds })
+      .returning({ id: supermarketWalkCorrection.id })
+      .get();
+    tx.insert(supermarketWalkCorrectionItem)
+      .values(
+        ordered.map((ingredientId, position) => ({
+          correctionId: id,
+          ingredientId,
+          position,
+        })),
+      )
+      .run();
+  });
 }
 
 /**

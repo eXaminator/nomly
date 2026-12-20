@@ -82,6 +82,7 @@ const PENDING: readonly string[] = [
   "GET /supermarkets/impact",
   "GET /supermarkets/manage",
   "GET /supermarkets/manage/[id]",
+  "GET /supermarkets/manage/[id]/walk-order",
   "GET /tags",
   "GET /tags/impact",
   "GET /tags/manage",

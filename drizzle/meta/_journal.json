@@ -418,8 +418,15 @@
     {
       "idx": 59,
       "version": "6",
-      "when": 1797784338886,
-      "tag": "0059_better_auth_oauth_provider",
+      "when": 1797784288735,
+      "tag": "0059_supermarket_walk_correction",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1797788549739,
+      "tag": "0060_better_auth_oauth_provider",
       "breakpoints": true
     }
   ]

@@ -46,6 +46,7 @@ import { cn } from "@/lib/cn";
 import type { EditFormProps } from "../list-shell";
 import { LogoUpload } from "./logo-upload";
 import { StoreAppearance, type StoreAppearanceValue } from "./store-appearance";
+import { WalkOrderEditor, type WalkOrderItem } from "./walk-order-editor";
 
 export type SupermarketItem = {
   id: number;
@@ -84,6 +85,16 @@ export function SupermarketForm({
     Array<{ id: number; name: string }>
   >([]);
   const [loadingDetail, setLoadingDetail] = React.useState(item != null);
+  // "Laufweg" tab (edit mode only): the learned walking order as loaded, and
+  // the edited copy. Only an edited order is sent — saving creates a new
+  // correction, which the learned order then starts from.
+  const [walk, setWalk] = React.useState<{
+    original: WalkOrderItem[];
+    correctedAt: number | null;
+  } | null>(null);
+  const [walkItems, setWalkItems] = React.useState<WalkOrderItem[]>([]);
+  const [walkDirty, setWalkDirty] = React.useState(false);
+  const [walkError, setWalkError] = React.useState<string | null>(null);
   const [detailError, setDetailError] = React.useState<string | null>(null);
   // Full category list, fetched once on mount — drives the "remaining" counter
   // on the add-all button and is reused by addAllRemaining (no second fetch).
@@ -137,6 +148,38 @@ export function SupermarketForm({
     };
   }, [item]);
 
+  React.useEffect(() => {
+    if (!item) return;
+    let cancelled = false;
+    fetch(`/api/v1/supermarkets/manage/${item.id}/walk-order`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return (await res.json()) as {
+          items: WalkOrderItem[];
+          correctedAt: number | null;
+        };
+      })
+      .then((body) => {
+        if (cancelled) return;
+        const original = body.items.map((i) => ({
+          ingredientId: i.ingredientId,
+          name: i.name,
+          categoryName: i.categoryName,
+        }));
+        setWalk({ original, correctedAt: body.correctedAt });
+        setWalkItems(original);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setWalkError(
+          e instanceof Error ? e.message : "Konnte Laufweg nicht laden.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item]);
+
   // Fetch the full category list once on mount (both create and edit) so the
   // add-all button can show how many categories are still missing.
   React.useEffect(() => {
@@ -172,6 +215,9 @@ export function SupermarketForm({
         logoScale: appearance.logoScale,
         orderedCategoryIds: orderedCategories.map((c) => c.categoryId),
         unavailableIngredientIds: unavailableArticles.map((a) => a.id),
+        ...(walkDirty
+          ? { walkOrderIngredientIds: walkItems.map((i) => i.ingredientId) }
+          : {}),
       },
       trimmed.length > 0,
     );
@@ -181,6 +227,8 @@ export function SupermarketForm({
     appearance,
     orderedCategories,
     unavailableArticles,
+    walkDirty,
+    walkItems,
     onPayloadChange,
   ]);
 
@@ -332,6 +380,12 @@ export function SupermarketForm({
           Kategorien
           <TabCount count={orderedCategories.length} />
         </TabsTrigger>
+        {item ? (
+          <TabsTrigger value="laufweg">
+            Laufweg
+            <TabCount count={walkItems.length} />
+          </TabsTrigger>
+        ) : null}
       </TabsList>
 
       <TabsContent value="stammdaten" className="flex flex-col gap-5">
@@ -487,6 +541,33 @@ export function SupermarketForm({
           </div>
         )}
       </TabsContent>
+
+      {item ? (
+        <TabsContent value="laufweg" className="flex flex-col gap-2">
+          <Label>Artikel-Reihenfolge im Markt</Label>
+          {walkError ? (
+            <p className="text-sm text-[var(--color-danger)]">{walkError}</p>
+          ) : walk == null ? (
+            <div className="flex items-center gap-2 rounded-[var(--radius)] border border-dashed border-[var(--color-border)] px-3 py-4 text-sm text-[var(--color-muted-fg)]">
+              <Loader2 className="size-4 animate-spin" /> Lädt Laufweg…
+            </div>
+          ) : (
+            <WalkOrderEditor
+              items={walkItems}
+              correctedAt={walk.correctedAt}
+              dirty={walkDirty}
+              onChange={(next) => {
+                setWalkItems(next);
+                setWalkDirty(true);
+              }}
+              onReset={() => {
+                setWalkItems(walk.original);
+                setWalkDirty(false);
+              }}
+            />
+          )}
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }

@@ -376,6 +376,67 @@ describe("groupShoppingItems", () => {
       ]);
     });
 
+    it("keeps an unlearned article in place when the rest of its run is checked off", () => {
+      // Walk: Apfel (Obst) → Milch (Backwaren) → Birne (Obst). Kiwi (Obst,
+      // never bought here) joins Obst's first run, next to Apfel.
+      const s: SupermarketSummary = {
+        ...store,
+        learnedOrder: {
+          ingredients: [
+            { ingredientId: 10, score: 0.1 },
+            { ingredientId: 30, score: 0.5 },
+            { ingredientId: 50, score: 0.9 },
+          ],
+          categories: [],
+        },
+      };
+      const list = (apfelChecked: boolean) => [
+        item({
+          id: 1, refId: 10, name: "Apfel", categoryId: 1, categoryName: "Obst",
+          checked: apfelChecked, checkedAt: apfelChecked ? 100 : null,
+        }),
+        item({ id: 3, refId: 30, name: "Milch", categoryId: 2, categoryName: "Backwaren" }),
+        item({ id: 5, refId: 50, name: "Birne", categoryId: 1, categoryName: "Obst" }),
+        item({ id: 6, refId: 60, name: "Kiwi", categoryId: 1, categoryName: "Obst" }),
+      ];
+      expect(order(groupShoppingItems(list(false), s.id, [s]))).toEqual([
+        ["Obst", ["Apfel", "Kiwi"]],
+        ["Backwaren", ["Milch"]],
+        ["Obst", ["Birne"]],
+      ]);
+      // Apfel checked off: Kiwi stays before Milch instead of jumping to Birne.
+      expect(order(groupShoppingItems(list(true), s.id, [s]))).toEqual([
+        ["Obst", ["Kiwi"]],
+        ["Backwaren", ["Milch"]],
+        ["Obst", ["Birne"]],
+      ]);
+    });
+
+    it("keeps a category-score article in place when its anchors are checked off", () => {
+      // Brot has no own score; while Milch (same category, scored) is on the
+      // list it joins Milch's run — it must not fall back to the category
+      // score (which would put it after Apfel) once Milch is checked.
+      const s: SupermarketSummary = {
+        ...learnedStore,
+        learnedOrder: {
+          ingredients: learnedStore.learnedOrder!.ingredients,
+          categories: [{ categoryId: 2, score: 0.95 }],
+        },
+      };
+      const list = (milchChecked: boolean) => [
+        item({ id: 1, refId: 10, name: "Apfel", categoryId: 1, categoryName: "Obst" }),
+        item({ id: 2, refId: 20, name: "Brot", categoryId: 2, categoryName: "Backwaren" }),
+        item({
+          id: 3, refId: 30, name: "Milch", categoryId: 2, categoryName: "Backwaren",
+          checked: milchChecked, checkedAt: milchChecked ? 100 : null,
+        }),
+      ];
+      expect(order(groupShoppingItems(list(true), s.id, [s]))).toEqual([
+        ["Backwaren", ["Brot"]],
+        ["Obst", ["Apfel"]],
+      ]);
+    });
+
     it("falls back to category groups without a store or without learned data", () => {
       const noStore = groupShoppingItems(items, null, [learnedStore]);
       expect(noStore.learnedOrderApplied).toBe(false);

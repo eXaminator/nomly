@@ -1094,6 +1094,58 @@ export const ingredientPurchase = sqliteTable(
   ],
 );
 
+/**
+ * A hand-corrected walking order for one supermarket ("Laufweg" tab in the
+ * store's Stammdaten). The learned order treats it as a complete, heavily
+ * weighted walk through the store at `created_at`, and discounts everything
+ * checked off before it — so the correction is the new starting point and
+ * later trips keep refining it (see `lib/shopping/learned-order.ts`).
+ * Kept as history; only the newest few within the learning window count.
+ */
+export const supermarketWalkCorrection = sqliteTable(
+  "supermarket_walk_correction",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    supermarketId: integer("supermarket_id")
+      .notNull()
+      .references(() => supermarket.id, { onDelete: "cascade" }),
+    /** Who saved it; null for API-token calls or removed users. */
+    userId: text("user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [
+    index("supermarket_walk_correction_store_idx").on(
+      t.supermarketId,
+      t.createdAt,
+    ),
+  ],
+);
+
+/** The articles of a {@link supermarketWalkCorrection}, in walking order. A
+ *  deleted (or merged-away) article drops out of the correction. */
+export const supermarketWalkCorrectionItem = sqliteTable(
+  "supermarket_walk_correction_item",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    correctionId: integer("correction_id")
+      .notNull()
+      .references(() => supermarketWalkCorrection.id, { onDelete: "cascade" }),
+    ingredientId: integer("ingredient_id")
+      .notNull()
+      .references(() => ingredient.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    index("supermarket_walk_correction_item_correction_idx").on(
+      t.correctionId,
+      t.position,
+    ),
+    index("supermarket_walk_correction_item_ingredient_idx").on(t.ingredientId),
+  ],
+);
+
 export const stapleGroup = sqliteTable("staple_group", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),

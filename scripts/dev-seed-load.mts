@@ -95,6 +95,18 @@ if (shiftDays > 0) {
   db.transaction(() => {
     db.prepare("UPDATE meal_plan SET date = date(date, ?)").run(`+${shiftDays} days`);
     db.prepare("UPDATE ingredient_purchase SET purchased_at = purchased_at + ?").run(seconds);
+    // Walk corrections must keep their place among the purchases they
+    // supersede. Guarded: seeds from before the table existed have none.
+    const hasCorrections = db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'supermarket_walk_correction'",
+      )
+      .get();
+    if (hasCorrections) {
+      db.prepare(
+        "UPDATE supermarket_walk_correction SET created_at = created_at + ?",
+      ).run(seconds);
+    }
     db.prepare(
       `UPDATE shopping_item SET
          checked_at = checked_at + ?,
